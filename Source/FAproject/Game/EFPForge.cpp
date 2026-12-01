@@ -50,6 +50,12 @@ void AEFPForge::Build()
 	const FEFPTuning& T = FEFPTuning::Get();
 	// (the sparks' system loaded now, not at the first clank: a hitch there)
 	if (!T.ForgeSparksSystem.IsEmpty()) SparksSystem = LoadObject<UNiagaraSystem>(nullptr, *T.ForgeSparksSystem);
+	if (!T.ForgeHitSystem.IsEmpty()) HitSystem = LoadObject<UNiagaraSystem>(nullptr, *T.ForgeHitSystem);
+	if (!T.ForgeStrikeSound.IsEmpty()) StrikeSound = LoadObject<USoundBase>(nullptr, *T.ForgeStrikeSound);
+	if (!T.ForgeStrikeLowSound.IsEmpty()) StrikeLowSound = LoadObject<USoundBase>(nullptr, *T.ForgeStrikeLowSound);
+	if (!T.ForgeStrikeThudSound.IsEmpty()) StrikeThudSound = LoadObject<USoundBase>(nullptr, *T.ForgeStrikeThudSound);
+	UE_LOG(LogTemp, Log, TEXT("EFP forge sounds: ring %s, body %s, thud %s; ring %s"), *GetNameSafe(StrikeSound), *GetNameSafe(StrikeLowSound),
+		*GetNameSafe(StrikeThudSound), *GetNameSafe(HitSystem));
 	// On the deck top (it rises from 10 m on)
 	auto OnDeck = [](float X, float Y) { return FVector(X * EFP::M, Y * EFP::M, AEFPLaunchRail::ProfileM(X) * EFP::M); };
 	FVector Foot = FVector::ZeroVector; // (the mesh's own pivot to the middle of its foot)
@@ -106,7 +112,11 @@ void AEFPForge::Build()
 				// the grip a share of the way up the handle sits in the palm
 				const FVector Grip(B.GetCenter().X, B.GetCenter().Y, B.Min.Z + Len * T.ForgeHammerGrip);
 				Hammer->SetRelativeRotation(R);
-				Hammer->SetRelativeLocation(FVector(T.ForgeHammerOffX, T.ForgeHammerOffY, T.ForgeHammerOffZ) - R.RotateVector(Grip * S));
+				const FVector At = FVector(T.ForgeHammerOffX, T.ForgeHammerOffY, T.ForgeHammerOffZ) - R.RotateVector(Grip * S);
+				Hammer->SetRelativeLocation(At);
+				// (its head from the hand's bone, in the bone's space: what her strike brings down onto the anvil)
+				if (UEFPForgeNpcAnimInstance* A = Cast<UEFPForgeNpcAnimInstance>(Npc->GetAnimInstance()))
+					A->SetHammer(At + R.RotateVector(FVector(B.GetCenter().X, B.GetCenter().Y, B.Max.Z) * S));
 			}
 		}
 }
@@ -157,52 +167,57 @@ float AEFPForge::GetPopDone() const
 	return FMath::Clamp(Since / FMath::Max(0.01f, T.ForgePopTime + T.ForgeNpcDelay), 0.f, 1.f);
 }
 
+FVector AEFPForge::StrikePoint() const
+{
+	const FEFPTuning& T = FEFPTuning::Get();
+	return AnvilTop() + FVector(T.ForgeStrikeAtX, T.ForgeStrikeAtY, T.ForgeStrikeHeadUp);
+}
+
 void AEFPForge::UpdateHammer(double Now)
 {
 	UEFPForgeNpcAnimInstance* A = Cast<UEFPForgeNpcAnimInstance>(Npc->GetAnimInstance());
 	if (!A || !HasNpcBody()) return;
-	const FEFPTuning& T = FEFPTuning::Get();
-	// Two strikes: the hand raised overhead (Raise s), brought down to just over the anvil's top (Fall s: the hit and
-	// its clank), back to how the idle holds it (Back s). Directions from the shoulder, in her mesh's space (facing +Y).
-	const FName ShoulderBone(*(TEXT("upperarm_") + T.ForgeHammerArm));
-	const FVector Shoulder = Npc->GetSocketTransform(ShoulderBone, RTS_Component).GetLocation();
-	const FVector Target = Npc->GetComponentTransform().InverseTransformPosition(
-		GetActorTransform().TransformPosition(AnvilTop() + FVector(0.0, 0.0, T.ForgeStrikeAimUp)));
-	const FVector Up = FVector(0.0, -T.ForgeStrikeBack_Lean, 1.0).GetSafeNormal();
-	const FVector Down = (Target - Shoulder).GetSafeNormal();
-	const float Each = T.ForgeStrikeRaise + T.ForgeStrikeFall + T.ForgeStrikeBack;
+	// Two strikes (UEFPForgeNpcAnimInstance moves her; FEFPForgeStrikeTimes is when each lands): the clank, its sparks
+	// and its ring the moment the head meets the anvil.
+	const FEFPForgeStrikeTimes Times = FEFPForgeStrikeTimes::Get();
 	const float Since = (float)(Now - StrikeStart);
-	FVector Dir = Up;
-	float W = 0.f;
-	if (Since >= 0.f && Since < Each * 2.f)
+	const bool bOn = Since >= 0.f && Since < Times.Total();
+	if (bOn)
+		for (int32 N = StrikeSounds; N < 2 && Since >= Times.HitAt(N); N++)
+		{
+			StrikeSounds = N + 1;
+			Clank(N);
+		}
+	const FVector Target = Npc->GetComponentTransform().InverseTransformPosition(GetActorTransform().TransformPosition(StrikePoint()));
+	A->SetStrike(bOn ? Since : -1.f, Target);
+}
+
+void AEFPForge::Clank(int32 N)
+{
+	const FEFPTuning& T = FEFPTuning::Get();
+	Sparks();
+	const FVector At = GetActorTransform().TransformPosition(StrikePoint());
+	// (where she had the hammer a frame ago, in the rail's frame: how near the head came)
+	if (const UStaticMesh* HM = Hammer->GetStaticMesh())
 	{
-		const int32 N = Since < Each ? 0 : 1;
-		const float U = Since - N * Each;
-		auto Ease = [](float X) { X = FMath::Clamp(X, 0.f, 1.f); return X * X * (3.f - 2.f * X); };
-		if (U < T.ForgeStrikeRaise)
-		{
-			W = Ease(U / T.ForgeStrikeRaise);
-		}
-		else if (U < T.ForgeStrikeRaise + T.ForgeStrikeFall)
-		{
-			const float K = (U - T.ForgeStrikeRaise) / T.ForgeStrikeFall; // (straight down: no ease)
-			Dir = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Up, Down), K).RotateVector(Up);
-			W = 1.f;
-		}
-		else
-		{
-			if (StrikeSounds <= N)
-			{
-				StrikeSounds = N + 1;
-				Sparks();
-				if (USoundBase* S = LoadObject<USoundBase>(nullptr, *T.ForgeStrikeSound))
-					UGameplayStatics::PlaySoundAtLocation(this, S, GetActorTransform().TransformPosition(AnvilTop()), T.ForgeStrikeVolume);
-			}
-			Dir = Down;
-			W = 1.f - Ease((U - T.ForgeStrikeRaise - T.ForgeStrikeFall) / T.ForgeStrikeBack);
-		}
+		const FBox B = HM->GetBoundingBox();
+		const FTransform Inv = GetActorTransform().Inverse();
+		const FVector Head = Inv.TransformPosition(Hammer->GetComponentTransform().TransformPosition(FVector(B.GetCenter().X, B.GetCenter().Y, B.Max.Z)));
+		const FVector Fist = Inv.TransformPosition(Npc->GetSocketLocation(FName(*(TEXT("hand_") + T.ForgeHammerArm))));
+		const FVector Sh = Inv.TransformPosition(Npc->GetSocketLocation(FName(*(TEXT("upperarm_") + T.ForgeHammerArm))));
+		const FVector Feet = Inv.TransformPosition(Npc->GetComponentLocation());
+		UE_LOG(LogTemp, Log, TEXT("EFP forge clank %d: target %s, head %s (%.1f cm off), fist %s, shoulder %s, feet %s"), N, *StrikePoint().ToCompactString(),
+			*Head.ToCompactString(), FVector::Dist(Head, StrikePoint()), *Fist.ToCompactString(), *Sh.ToCompactString(), *Feet.ToCompactString());
 	}
-	A->SetArm(Dir, W);
+	// iron on iron, with weight: the clank pitched down over a lower metal impact; the second blow a little higher
+	const float Pitch = N > 0 ? T.ForgeStrikeSecondPitch : 1.f;
+	if (StrikeSound) UGameplayStatics::PlaySoundAtLocation(this, StrikeSound, At, T.ForgeStrikeVolume, T.ForgeStrikePitch * Pitch);
+	if (StrikeLowSound) UGameplayStatics::PlaySoundAtLocation(this, StrikeLowSound, At, T.ForgeStrikeLowVolume, T.ForgeStrikeLowPitch * Pitch);
+	if (StrikeThudSound) UGameplayStatics::PlaySoundAtLocation(this, StrikeThudSound, At, T.ForgeStrikeThudVolume, T.ForgeStrikeThudPitch * Pitch);
+	// a ring off the blow, flat on the anvil (attached: the anvil rides the train)
+	if (HitSystem && GetWorld())
+		UNiagaraFunctionLibrary::SpawnSystemAttached(HitSystem, Root, NAME_None, StrikePoint(), FRotator::ZeroRotator, FVector(T.ForgeHitScale),
+			EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::None);
 }
 
 void AEFPForge::Sparks()
@@ -211,17 +226,9 @@ void AEFPForge::Sparks()
 	SparksCount++;
 	UNiagaraSystem* S = SparksSystem;
 	if (!S || !GetWorld()) return;
-	// Under the hammer's head (the far end of its handle), on the anvil's top; over the anvil's middle without a hammer.
-	FVector At = AnvilTop();
-	if (const UStaticMesh* H = Hammer->GetStaticMesh())
-	{
-		const FBox B = H->GetBoundingBox();
-		const FVector Head = GetActorTransform().InverseTransformPosition(
-			Hammer->GetComponentTransform().TransformPosition(FVector(B.GetCenter().X, B.GetCenter().Y, B.Max.Z)));
-		At.X = Head.X;
-		At.Y = Head.Y;
-	}
-	At.Z += T.ForgeSparksUp;
+	// Where the hammer's head comes down on the anvil's top.
+	FVector At = StrikePoint();
+	At.Z = AnvilTop().Z + T.ForgeSparksUp;
 	// (attached: the anvil rides the train)
 	UNiagaraComponent* C = UNiagaraFunctionLibrary::SpawnSystemAttached(S, Root, NAME_None, At, FRotator::ZeroRotator, FVector(T.ForgeSparksScale),
 		EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::None);

@@ -644,9 +644,9 @@ struct FEFPTuning
 	FString ForgeKickPose = TEXT("AS_Trooper_KickHold");
 	float ForgeKickPoseTime = 0.f;
 	// The hammer (the pack's demo maul, ForgeHammerLength cm long, gripped ForgeHammerGrip of the way up its handle) in
-	// the NPC's ForgeHammerArm hand; a 강화 is two strikes: the hand raised overhead over ForgeStrikeRaise s, brought
-	// down to ForgeStrikeAimUp cm over the anvil over ForgeStrikeFall (the clank:
-	// ForgeStrikeSound), back over ForgeStrikeBack.
+	// the NPC's ForgeHammerArm hand; a 강화 is two strikes (UEFPForgeNpcAnimInstance, FEFPForgeStrikeTimes): cocked over
+	// ForgeStrikeRaise s, the head brought down onto the anvil over ForgeStrikeFall (the clank), bounced off it over
+	// ForgeStrikeBounce, cocked again over ForgeStrikeAgain, the second blow, back to the idle over ForgeStrikeBack.
 	// (the new Melee Weapon Aura pack's demo maul, the user's word 2026-11-26 - as the old pack's was)
 	FString ForgeHammerMesh = TEXT("/Game/MeleeWeaponAura_VFX/Demo/Meshes/MeleeWeapons/SM_Weapons_metal_maul.SM_Weapons_metal_maul");
 	float ForgeHammerLength = 45.f;
@@ -658,18 +658,66 @@ struct FEFPTuning
 	float ForgeHammerOffY = 0.f;
 	float ForgeHammerOffZ = 0.f;
 	FString ForgeHammerArm = TEXT("l"); // (the arm on the screen's right as she faces the camera)
-	float ForgeStrikeAimUp = 25.f; // cm over the anvil's top the hand comes down to (the hammer's head below it)
-	float ForgeStrikeBack_Lean = 0.3f; // the raised hand this far back over the head (per unit up)
-	float ForgeStrikeRaise = 0.22f;
-	float ForgeStrikeFall = 0.08f;
-	float ForgeStrikeBack = 0.2f;
+	// her fingers round the handle: each finger joint / the thumb's last two turned this far about its bending axis (deg)
+	float ForgeGripCurl = -60.f;
+	float ForgeGripThumb = -30.f;
+	// (2026-12-01, the user: the hammering natural - the whole upper body by IK; before: the straight arm turned at
+	// the shoulder, Raise 0.22 / Fall 0.08 / Back 0.2)
+	float ForgeStrikeRaise = 0.3f;
+	float ForgeStrikeFall = 0.12f;
+	float ForgeStrikeBounce = 0.09f;
+	float ForgeStrikeAgain = 0.24f;
+	float ForgeStrikeBack = 0.35f;
+	float ForgeStrikeHeadUp = 5.f;  // cm over the anvil's top the head's middle comes to (its face on what lies there)
+	float ForgeStrikeAtX = 0.f;     // where on the anvil's top, from its middle (rail frame, cm)
+	float ForgeStrikeAtY = 0.f;
+	// cocked: the fist from the shoulder (out to her side / forward / up, cm), the hammer tilted this far back per unit up
+	// (and leaning this far out to her side)
+	float ForgeStrikeCockOut = 14.f;
+	float ForgeStrikeCockFwd = 2.f;
+	float ForgeStrikeCockUp = 22.f;
+	float ForgeStrikeCockTilt = 0.5f;
+	float ForgeStrikeCockLean = 0.3f;
+	// the blow: the fist a hammer's length from the head toward this spot from the shoulder (out / forward / down, cm)
+	float ForgeStrikeHandOut = 20.f;
+	float ForgeStrikeHandFwd = 22.f;
+	float ForgeStrikeHandDown = 12.f;
+	float ForgeStrikeBounceTurn = 0.18f; // the bounce: the head back up this share of the way to cocked, the hand up cm
+	float ForgeStrikeBounceUp = 3.f;
+	// the elbow's line from the shoulder (out to her side / forward / down, cm)
+	float ForgeStrikeElbowOut = 40.f;
+	float ForgeStrikeElbowFwd = 5.f;
+	float ForgeStrikeElbowDown = 25.f;
+	// the spine (deg over spine_01..03): back and turned away cocked, forward and into it on the blow
+	float ForgeStrikeLeanBack = 5.f;
+	float ForgeStrikeLean = 12.f;
+	float ForgeStrikeTwist = 8.f;
+	// The clank (the user, 2026-12-01: "철과 철끼리 부딪히는 묵직한 소리"), three sounds at once (an empty one: left out),
+	// chosen by measuring the pack's WAVs (Tools/Audio/export_clank_candidates.py + measure_wavs.py):
+	//  - the body: Shield_Metal_Impact - metal with a low end (54 % of it under 300 Hz, partials 136 / 247 / 346 Hz,
+	//    160 ms to fall 20 dB), a little lower still;
+	//  - the ring: the old clank, Blacksmithing - by itself a thin "tink" (65 % over 3 kHz, 0.2 % under 300 Hz, gone
+	//    in 50 ms: what the user heard as light), now quieter and pitched down over the body;
+	//  - the weight: Hit_Generic_5 - a thump (82 % under 300 Hz).
+	// The second blow a little higher than the first.
 	FString ForgeStrikeSound = TEXT("/Game/Free_Sounds_Pack/cue/Blacksmithing_1-1_Cue.Blacksmithing_1-1_Cue");
-	float ForgeStrikeVolume = 0.8f;
+	float ForgeStrikeVolume = 0.55f;
+	float ForgeStrikePitch = 0.75f;
+	FString ForgeStrikeLowSound = TEXT("/Game/Free_Sounds_Pack/cue/Shield_Metal_Impact_1-3_Cue.Shield_Metal_Impact_1-3_Cue");
+	float ForgeStrikeLowVolume = 1.f;
+	float ForgeStrikeLowPitch = 0.85f;
+	FString ForgeStrikeThudSound = TEXT("/Game/Free_Sounds_Pack/cue/Hit_Generic_5-1_Cue.Hit_Generic_5-1_Cue");
+	float ForgeStrikeThudVolume = 0.5f;
+	float ForgeStrikeThudPitch = 1.f;
+	float ForgeStrikeSecondPitch = 1.06f;
+	// A ring off the blow, flat on the anvil (the user, 2026-12-01: "vfx 이용해서"; empty: none).
+	FString ForgeHitSystem = TEXT("/Game/Vefects/Easy_Shockwaves_VFX/VFX/Shockwaves/Particles/VFX_Shockwave_01_White_Small_1s.VFX_Shockwave_01_White_Small_1s");
+	float ForgeHitScale = 0.25f;
 	// The sparks of each clank (the user, 2026-11-27: the RPG Environment VFX pack's forge sparks), where the hammer's
 	// head meets the anvil, ForgeSparksUp cm over its top; told to stop ForgeSparksStop s later (the pack's system may
 	// loop: one burst per clank, the sparks already out live on).
 	FString ForgeSparksSystem = TEXT("/Game/RPGEnvironmentVFX/VFX/Niagara/NS_ForgeSparks.NS_ForgeSparks");
-	float ForgeSparksScale = 1.f;
+	float ForgeSparksScale = 1.4f; // (1 before 2026-12-01: more of them with the heavier blow)
 	float ForgeSparksUp = 2.f;
 	float ForgeSparksStop = 0.15f;
 	// The NPC's body: Fab's Mechanic Girl (IdaFaber, added by the user 2026-11-26) in its pack's idle (empty: only the spot).

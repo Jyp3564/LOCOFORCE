@@ -7,6 +7,7 @@
 #include "Game/EFPCharacterLights.h"
 #include "Game/EFPTitleScene.h"
 #include "Game/EFPForge.h"
+#include "Game/EFPForgeNpcAnimInstance.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
@@ -1639,11 +1640,25 @@ void AEFPGameMode::Tick(float DeltaSeconds)
 				case 0: Shot(TEXT("forge")); break;
 				case 1:
 				{
-					PickUpgradeWeapon(EEFPWeapon::Kick);
+					PickUpgradeWeapon(FParse::Param(FCommandLine::Get(), TEXT("EFPStrikeKatana")) ? EEFPWeapon::Katana : EEFPWeapon::Kick);
 					Upgrade(false);
 					// (and the hammer coming down, a moment later)
-					const FEFPTuning& Tu = FEFPTuning::Get();
-					const float At[3] = { Tu.ForgeStrikeRaise, Tu.ForgeStrikeRaise + Tu.ForgeStrikeFall - 0.01f, Tu.ForgeStrikeRaise + Tu.ForgeStrikeFall + Tu.ForgeStrikeBack * 0.5f };
+					// (-EFPStrikeFilm=dt: a shot every dt s through both strikes instead, strike_f00, f01, ...)
+					const FEFPForgeStrikeTimes Tm = FEFPForgeStrikeTimes::Get();
+					float FilmDt = 0.f;
+					if (FParse::Value(FCommandLine::Get(), TEXT("EFPStrikeFilm="), FilmDt) && FilmDt > 0.005f)
+					{
+						static TArray<FString> FilmNames;
+						for (int32 k = 0; k * FilmDt < Tm.Total() + 0.1f; k++)
+						{
+							FilmNames.Add(FString::Printf(TEXT("strike_f%02d"), k));
+							FTimerHandle H;
+							const int32 Idx = FilmNames.Num() - 1;
+							GetWorld()->GetTimerManager().SetTimer(H, [Shot, Idx]() { Shot(*FilmNames[Idx]); }, FMath::Max(0.001f, k * FilmDt), false);
+						}
+						break;
+					}
+					const float At[3] = { Tm.Raise, Tm.HitAt(0) + 0.01f, Tm.HitAt(0) + Tm.Bounce + Tm.Again * 0.5f };
 					const TCHAR* Names[3] = { TEXT("strike_up"), TEXT("strike_hit"), TEXT("strike_back") };
 					for (int32 k = 0; k < 3; k++)
 					{

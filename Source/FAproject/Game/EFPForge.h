@@ -64,6 +64,18 @@ private:
 	/** The anvil's top middle (rail frame, cm). */
 	FVector AnvilTop() const;
 	void UpdateHammer(double Now);
+	/** Where the hammer's head lands on the anvil (rail frame, cm). */
+	FVector StrikePoint() const;
+	/** Strike N (0 / 1) has landed: its sound, sparks and ring. */
+	void Clank(int32 N);
+	UPROPERTY()
+	TObjectPtr<class UNiagaraSystem> HitSystem;
+	UPROPERTY()
+	TObjectPtr<class USoundBase> StrikeSound;
+	UPROPERTY()
+	TObjectPtr<class USoundBase> StrikeLowSound;
+	UPROPERTY()
+	TObjectPtr<class USoundBase> StrikeThudSound;
 
 	UPROPERTY(VisibleAnywhere, Category = "EFP")
 	TObjectPtr<USceneComponent> Root;
