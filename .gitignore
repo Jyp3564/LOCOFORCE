@@ -1,0 +1,19 @@
+# Unreal build output and caches
+Binaries/
+Build/
+Intermediate/
+DerivedDataCache/
+Saved/
+.vs/
+*.sln
+*.slnx
+*.pyc
+
+# Content is not in the repository: almost all of it is licensed marketplace (Fab) packs or assets derived from
+# them, which may not be redistributed as source. See README.md for the list.
+Content/
+SourceArt/
+
+# Local tooling
+.claude/
+.mcp.json
