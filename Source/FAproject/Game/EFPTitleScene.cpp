@@ -403,8 +403,9 @@ void AEFPTitleScene::Tick(float DeltaSeconds)
 			UE_LOG(LogTemp, Display, TEXT("EFP title shot %d at %.2f s (shot %d, engine %.1f m over the sea, slack %.0f / %.0f cm)"), Taken,
 				Shots[0], Shot, (CarWorld(0).Z - Island.Z) / M, Slack[1], Slack[2]);
 			Shots.RemoveAt(0);
+			static const FString Res = [] { FString R = TEXT("1280x720"); FParse::Value(FCommandLine::Get(), TEXT("EFPShotRes="), R); return R; }();
 			if (APlayerController* PC = W->GetFirstPlayerController())
-				PC->ConsoleCommand(FString::Printf(TEXT("HighResShot 1280x720 filename=EFPTitle_%02d"), Taken));
+				PC->ConsoleCommand(FString::Printf(TEXT("HighResShot %s filename=EFPTitle_%02d"), *Res, Taken));
 			Taken++;
 			if (Shots.Num() == 0 && FParse::Param(FCommandLine::Get(), TEXT("EFPTitleShotsQuit")))
 			{

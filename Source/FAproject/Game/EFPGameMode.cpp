@@ -8,6 +8,7 @@
 #include "Game/EFPTitleScene.h"
 #include "Game/EFPForge.h"
 #include "Game/EFPForgeNpcAnimInstance.h"
+#include "Game/EFPPoster.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
@@ -265,6 +266,19 @@ void AEFPGameMode::BeginPlay()
 	if (bDevLevel) Run.Grant(EEFPWeapon::Katana);
 	bTitlePending = !bDevLevel && OffersTitle();
 	LoadStage(StartStage);
+#if !UE_BUILD_SHIPPING
+	// Dev: -EFPPoster stages the cover picture (AEFPPosterScene; with -EFPNoTitle -EFPNoSelect and -EFPShots).
+	if (FParse::Param(FCommandLine::Get(), TEXT("EFPPoster")))
+	{
+		FActorSpawnParameters PosterSpawn;
+		PosterSpawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AEFPPosterScene* Poster = GetWorld()->SpawnActor<AEFPPosterScene>(FVector::ZeroVector, FRotator::ZeroRotator, PosterSpawn))
+		{
+			Poster->Build(Train);
+			if (Trooper) Trooper->SetBodyShown(false);
+		}
+	}
+#endif
 }
 
 // ----- The dev test level -----
@@ -1217,7 +1231,9 @@ void AEFPGameMode::Tick(float DeltaSeconds)
 		if (Shots.Num() > 0 && Now >= Shots[0])
 		{
 			Shots.RemoveAt(0);
-			if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(TEXT("HighResShot 1280x720"));
+			// (-EFPShotRes=1920x1080: at that size instead)
+			static const FString Res = [] { FString R = TEXT("1280x720"); FParse::Value(FCommandLine::Get(), TEXT("EFPShotRes="), R); return R; }();
+			if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(FString::Printf(TEXT("HighResShot %s"), *Res));
 			if (Shots.Num() == 0 && FParse::Param(FCommandLine::Get(), TEXT("EFPShotsQuit")))
 			{
 				FTimerHandle H; // (a moment for the shot to be written)

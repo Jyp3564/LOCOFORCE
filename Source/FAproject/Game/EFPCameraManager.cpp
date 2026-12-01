@@ -3,6 +3,7 @@
 #include "Game/EFPCharacterSelect.h"
 #include "Game/EFPForge.h"
 #include "Game/EFPTitleScene.h"
+#include "Game/EFPPoster.h"
 #include "Stage/EFPStage.h"
 #include "Destruction/EFPDamageableBody.h"
 #include "Destruction/EFPTarget.h"
@@ -869,6 +870,23 @@ void AEFPCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime)
 	FilmFrame(Now);
 #endif
 
+#if !UE_BUILD_SHIPPING
+	// (-EFPPoster: the cover picture's own camera, AEFPPosterScene)
+	static const bool bPoster = FParse::Param(FCommandLine::Get(), TEXT("EFPPoster"));
+	if (FVector PAt; bPoster)
+	{
+		FQuat PRot;
+		float PFov = 45.f;
+		if (AEFPPosterScene::Pov(World, PAt, PRot, PFov))
+		{
+			if (PCOwner && PCOwner->GetHUD()) PCOwner->GetHUD()->bShowHUD = false;
+			OutVT.POV.Location = PAt;
+			OutVT.POV.Rotation = PRot.Rotator();
+			OutVT.POV.FOV = PFov;
+			return;
+		}
+	}
+#endif
 	if (const TArray<FPhotoCam>& Cams = PhotoCams(); Cams.Num() > 0)
 	{
 		const FPhotoCam& C = Cams[FMath::Clamp((int32)(World->GetTimeSeconds() / PhotoEvery), 0, Cams.Num() - 1)];
