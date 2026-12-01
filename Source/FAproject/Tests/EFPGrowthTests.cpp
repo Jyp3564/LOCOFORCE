@@ -433,6 +433,22 @@ bool FEFPGrowthAbilityOnce::RunTest(const FString&)
 	const FEFPTuning& T = FEFPTuning::Get();
 	FEFPRunWorld W;
 	AEFPGameMode& M = *W.Mode;
+	if (!EFPGrowth::bAbilitiesOn)
+	{
+		// Taken out for now (2026-12-01): nobody has one, E does nothing in the glide, the boss's card can't be picked.
+		TestEqual(TEXT("no ability in the game"), (int32)M.GetAbility(), (int32)EEFPAbility::None);
+		M.RestartStage();
+		W.Step(0.25f);
+		M.ConfirmSortie();
+		if (!TestTrue(TEXT("on the rail"), W.StepUntil(2.f, [&] { return M.GetFlowState() == EEFPFlowState::Ready && M.GetTrooper()->IsGaugeActive(); }))) return false;
+		W.Step(0.2f);
+		M.GetTrooper()->DebugPressGauge(0.5f);
+		if (!TestTrue(TEXT("gliding"), W.StepUntil(6.f, [&] { return M.GetTrooper()->GetState() == EEFPPlayerState::Gliding; }))) return false;
+		TestFalse(TEXT("nothing to use in the glide"), M.CanUseAbility());
+		M.UseAbility();
+		TestFalse(TEXT("E does nothing"), M.GetRun().bAbilityUsed || M.IsAbilityActive());
+		return true;
+	}
 	if (!TestEqual(TEXT("Grandma plays (the first character)"), (int32)M.GetAbility(), (int32)EEFPAbility::SlowTime)) return false;
 	UEFPTimeSubsystem* Time = UEFPTimeSubsystem::Get(W.World);
 	M.RestartStage();

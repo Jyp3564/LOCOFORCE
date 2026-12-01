@@ -989,7 +989,7 @@ void AEFPHUD::DrawRewardCards(const AEFPGameMode& M, float Top)
 			if (R == EEFPBossReward::Attempt)
 				Now = FString::Printf(TEXT("%d → %d tries a stage"), M.GetAttempts(), M.GetAttempts() + FEFPTuning::Get().BossBonusAttempts);
 			else if (R == EEFPBossReward::Ability)
-				Now = M.GetAbility() == EEFPAbility::None ? FString(TEXT("(this character has no ability)"))
+				Now = M.GetAbility() == EEFPAbility::None ? FString(EFPGrowth::bAbilitiesOn ? TEXT("(this character has no ability)") : TEXT("(not available)"))
 					: FString::Printf(TEXT("%s Lv %d → %d"), EFPGrowth::AbilityName(M.GetAbility()), Run.AbilityLevel + 1, Run.AbilityLevel + 2);
 			else Now = TEXT("+1 on a weapon you pick");
 			Text(Now, EAnchor::Center, X + CW * 0.5f, Y + 150.f, 18.f, Grey, EAlign::Center);

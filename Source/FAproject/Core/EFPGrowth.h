@@ -44,6 +44,10 @@ enum class EEFPAbility : uint8
 
 namespace EFPGrowth
 {
+	/** The characters' E abilities (Grandma's slow time, RyuPerf's giant weapon) are taken out for now (the user,
+	 *  2026-12-01): nobody has one in the game, their HUD is gone, the boss's 능력 강화 card can't be picked. The rules
+	 *  (AbilityOf, the levels) stay; true puts them back. */
+	constexpr bool bAbilitiesOn = false;
 	constexpr int32 NumWeapons = 2;
 	/** A run is the first this many stages (1-1 .. 1-5, its boss ends it; the user, 2026-12-01). The later stages stay
 	 *  in EFPStages for the dev level and the tests. */

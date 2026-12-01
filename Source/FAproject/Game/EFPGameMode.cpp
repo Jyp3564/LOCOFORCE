@@ -662,6 +662,7 @@ void AEFPGameMode::StartNewRun()
 bool AEFPGameMode::CanTakeReward(EEFPBossReward R) const
 {
 	if (!bRewardPending) return false;
+	if (R == EEFPBossReward::Ability && GetAbility() == EEFPAbility::None) return false; // (nothing to level up)
 	if (R != EEFPBossReward::Weapon) return Run.CanTakeReward(R, EEFPWeapon::Kick);
 	return Run.CanUpgrade(EEFPWeapon::Kick) || Run.CanUpgrade(EEFPWeapon::Katana);
 }
@@ -816,6 +817,7 @@ void AEFPGameMode::UnstageUpgrade()
 
 EEFPAbility AEFPGameMode::GetAbility() const
 {
+	if (!EFPGrowth::bAbilitiesOn) return EEFPAbility::None;
 	return EFPGrowth::AbilityOf(EFPAssets::Character(CharacterIndex).Id);
 }
 
