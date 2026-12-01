@@ -135,7 +135,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPGrowthTable, "EFP.Growth.Rules.TheUpgradeTa
 bool FEFPGrowthTable::RunTest(const FString&)
 {
 	using namespace EFPGrowth;
-	const float Chance[10] = { 1.f, 1.f, 0.95f, 0.9f, 0.85f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f };
+	const float Chance[10] = { 1.f, 0.8f, 0.65f, 0.5f, 0.4f, 0.3f, 0.22f, 0.15f, 0.1f, 0.05f }; // (much harder, 2026-12-01)
 	const int32 Cost[10] = { 20, 25, 30, 40, 50, 60, 75, 90, 110, 130 };
 	const int32 Sure[10] = { 20, 25, 35, 55, 75, 100, 160, 270, 515, 1130 };
 	TestEqual(TEXT("ten levels"), MaxLevel(), 10);
@@ -155,14 +155,14 @@ bool FEFPGrowthUpgrade::RunTest(const FString&)
 	FEFPRun R;
 	R.Coins = 1000;
 	TestEqual(TEXT("+1 is sure even on the worst roll"), (int32)R.Upgrade(EEFPWeapon::Kick, false, 0.999f), (int32)EEFPUpgradeResult::Success);
-	TestEqual(TEXT("+2 too"), (int32)R.Upgrade(EEFPWeapon::Kick, false, 0.999f), (int32)EEFPUpgradeResult::Success);
+	TestEqual(TEXT("+2 takes under 0.8"), (int32)R.Upgrade(EEFPWeapon::Kick, false, 0.79f), (int32)EEFPUpgradeResult::Success);
 	TestTrue(TEXT("at +2, 45 spent"), R.Level(EEFPWeapon::Kick) == 2 && R.Coins == 955);
-	TestEqual(TEXT("+3 fails over 0.95"), (int32)R.Upgrade(EEFPWeapon::Kick, false, 0.96f), (int32)EEFPUpgradeResult::Failed);
+	TestEqual(TEXT("+3 fails over 0.65"), (int32)R.Upgrade(EEFPWeapon::Kick, false, 0.66f), (int32)EEFPUpgradeResult::Failed);
 	TestTrue(TEXT("a failure drops a level and keeps the coins"), R.Level(EEFPWeapon::Kick) == 1 && R.Coins == 925);
 	TestEqual(TEXT("sure at +1 -> +2"), (int32)R.Upgrade(EEFPWeapon::Kick, true, 0.999f), (int32)EEFPUpgradeResult::Success);
 	TestEqual(TEXT("sure at +2 -> +3 always takes"), (int32)R.Upgrade(EEFPWeapon::Kick, true, 0.999f), (int32)EEFPUpgradeResult::Success);
 	TestTrue(TEXT("at +3, 25 + 35 more"), R.Level(EEFPWeapon::Kick) == 3 && R.Coins == 865);
-	TestEqual(TEXT("+4 under its chance takes"), (int32)R.Upgrade(EEFPWeapon::Kick, false, 0.5f), (int32)EEFPUpgradeResult::Success);
+	TestEqual(TEXT("+4 under its chance takes"), (int32)R.Upgrade(EEFPWeapon::Kick, false, 0.49f), (int32)EEFPUpgradeResult::Success);
 	// levels are per weapon (the katana is had from the start, 2026-12-01)
 	TestFalse(TEXT("the katana is had already"), R.Grant(EEFPWeapon::Katana));
 	R.Upgrade(EEFPWeapon::Katana, true, 0.f);

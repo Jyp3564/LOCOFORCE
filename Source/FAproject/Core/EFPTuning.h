@@ -474,7 +474,8 @@ struct FEFPTuning
 	// What shows a reach (the kick's aim mark, the cut line's length) follows the reach itself.
 	float UpgradeFxPerLevel = 0.04f;
 	float UpgradeFxRefLevel = 8.f;
-	float UpgradeChance[10] = { 1.f, 1.f, 0.95f, 0.9f, 0.85f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f };
+	// (Much harder, the user, 2026-12-01; before: 100 100 95 90 85 80 70 60 50 40 %.)
+	float UpgradeChance[10] = { 1.f, 0.8f, 0.65f, 0.5f, 0.4f, 0.3f, 0.22f, 0.15f, 0.1f, 0.05f };
 	int32 UpgradeCost[10] = { 20, 25, 30, 40, 50, 60, 75, 90, 110, 130 };
 	int32 UpgradeSureCost[10] = { 20, 25, 35, 55, 75, 100, 160, 270, 515, 1130 };
 	// A kick breaks stone only with this much power left when it reaches it (the user, 11-27: "킥 위력이 어느정도 되면

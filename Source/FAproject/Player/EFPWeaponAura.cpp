@@ -196,7 +196,9 @@ void UEFPWeaponAura::Refresh()
 	if (!BladeFx) return;
 	if (!bFx)
 	{
-		if (BladeFx->IsActive()) BladeFx->Deactivate();
+		// At once, with what it has already spawned: Deactivate() only stops new particles, and the pack's weapon overlay is
+		// one that never dies - a new run (levels back to +0) kept showing the last run's 강화 on the sword (the user, 2026-12-01).
+		BladeFx->DeactivateImmediate();
 		return;
 	}
 	const int32 Key = Level * 2 + (bTintOnly ? 1 : 0);
