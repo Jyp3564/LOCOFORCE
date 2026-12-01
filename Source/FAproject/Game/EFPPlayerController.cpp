@@ -78,7 +78,9 @@ void AEFPPlayerController::SetupInputComponent()
 	Any.bConsumeInput = false;
 	Any.KeyDelegate.GetDelegateWithKeyForManualSet().BindUObject(this, &AEFPPlayerController::AnyKey);
 	InputComponent->KeyBindings.Add(Any);
-	// F1..F10: stage shortcuts (development).
+	// F1..F10: stage shortcuts (development). Not in the shipped game (the user, 2026-12-01: they jumped a player
+	// straight to any stage, 2-1..2-5 too, which the run no longer reaches).
+#if !UE_BUILD_SHIPPING
 	const FKey FKeys[] = { EKeys::F1, EKeys::F2, EKeys::F3, EKeys::F4, EKeys::F5, EKeys::F6, EKeys::F7, EKeys::F8, EKeys::F9, EKeys::F10 };
 	for (int32 i = 0; i < 10; i++)
 	{
@@ -86,6 +88,7 @@ void AEFPPlayerController::SetupInputComponent()
 		B.KeyDelegate.GetDelegateForManualSet().BindUObject(this, &AEFPPlayerController::JumpTo, i);
 		InputComponent->KeyBindings.Add(B);
 	}
+#endif
 }
 
 void AEFPPlayerController::PlayerTick(float DeltaTime)

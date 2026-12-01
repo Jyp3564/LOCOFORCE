@@ -33,6 +33,6 @@ from this repository but will not run without them. Content folders the code loa
 
 1. Install Unreal Engine 5.8 and the LGUI plugin.
 2. Generate project files from `FAproject.uproject` and build the `FAprojectEditor` target (Win64, Development).
-3. Package: `RunUAT.bat BuildCookRun -project=<path>\FAproject.uproject -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -iostore -compressed -archive -archivedirectory=<out>`
+3. Package: `Tools\Package\package.ps1` (BuildCookRun for Win64 Shipping, names the launcher `LocoForce.exe`, zips it).
 
 Automated tests: `UnrealEditor-Cmd.exe FAproject.uproject -ExecCmds="Automation RunTests EFP; Quit" -unattended -nullrhi`
