@@ -477,11 +477,19 @@ struct FEFPTuning
 	// (Much harder, the user, 2026-12-01; before: 100 100 95 90 85 80 70 60 50 40 %.)
 	float UpgradeChance[10] = { 1.f, 0.8f, 0.65f, 0.5f, 0.4f, 0.3f, 0.22f, 0.15f, 0.1f, 0.05f };
 	int32 UpgradeCost[10] = { 20, 25, 30, 40, 50, 60, 75, 90, 110, 130 };
-	// 확정 강화 costs what the step costs on average by chance (a failure drops a level, so the level below has to be
-	// bought again: E[L] = (Cost[L] + (1 - p) E[L-1]) / p), x1.1, rounded - as the table before was (20 25 35 55 75 100
-	// 160 270 515 1130 for the old chances). Raised with the chances (the user, 2026-12-01): past +6 it is out of a
-	// run's reach.
-	int32 UpgradeSureCost[10] = { 20, 40, 70, 160, 380, 1100, 4300, 25000, 225000, 4300000 };
+	// 확정 강화, priced against what a run can earn (the user, 2026-12-01: "저렇게 벌 수가 없을 것 같거든").
+	// What a run earns before its last 강화 (the four clears 1-1 .. 1-4; 1-5 ends the run, its coins buy nothing):
+	//   a clear 30 + kills (grunt 5, armoured 8, exposed 5 +10 direct, big 15; x1 / 1.25 / 1.5 by the gauge) + 20 a sortie left
+	//   1-1 4 grunts, 1-2 4 grunts + 1 exposed, 1-3 1 armoured + 5 grunts, 1-4 1 big + 4 grunts (1-3 and 1-4 take two
+	//   sorties at the least: their front and back towers)
+	//   on the last sortie, Normal: 50 + 55 + 63 + 65 = 233;  one sortie left, Normal: 70 + 75 + 83 + 85 = 313;
+	//   in the fewest sorties, Perfect, the exposed one struck: 100 + 125 + 102 + 105 = 432.
+	// The fair price of a step is what it costs on average by chance, a failure dropping a level that then has to be
+	// bought again: E[L] = (Cost[L] + (1 - p) E[L-1]) / p = 20, 36, 66, 146, 344, 1002, 3892, ... - from +5 on more than
+	// a run earns. So: +1 .. +4 at the fair price x1.1 (as the old table was: 20 25 35 55 75 100 160 270 515 1130 for
+	// the old chances), and from +5 a ramp up to 430, everything a perfect run holds. By 확정 alone the worst run buys
+	// +3 (130), the usual one +4 (290), and nobody +5 (510): higher takes luck on the cheap steps first.
+	int32 UpgradeSureCost[10] = { 20, 40, 70, 160, 220, 270, 320, 360, 400, 430 };
 	// A kick breaks stone only with this much power left when it reaches it (the user, 11-27: "킥 위력이 어느정도 되면
 	// 그땐 돌을 부술 수 있게" - damage decides, not a ban): 240 is past any kick at +0 (100 x Perfect 1.5 x the highest
 	// altitude 1.5 = 225); a high Perfect one does it from +2, a high Good one from +6. Short of it the kick stops and

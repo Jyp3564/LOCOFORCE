@@ -137,7 +137,7 @@ bool FEFPGrowthTable::RunTest(const FString&)
 	using namespace EFPGrowth;
 	const float Chance[10] = { 1.f, 0.8f, 0.65f, 0.5f, 0.4f, 0.3f, 0.22f, 0.15f, 0.1f, 0.05f }; // (much harder, 2026-12-01)
 	const int32 Cost[10] = { 20, 25, 30, 40, 50, 60, 75, 90, 110, 130 };
-	const int32 Sure[10] = { 20, 40, 70, 160, 380, 1100, 4300, 25000, 225000, 4300000 };
+	const int32 Sure[10] = { 20, 40, 70, 160, 220, 270, 320, 360, 400, 430 };
 	TestEqual(TEXT("ten levels"), MaxLevel(), 10);
 	for (int32 L = 0; L < 10; L++)
 	{
