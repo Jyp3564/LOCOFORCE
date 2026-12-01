@@ -477,7 +477,11 @@ struct FEFPTuning
 	// (Much harder, the user, 2026-12-01; before: 100 100 95 90 85 80 70 60 50 40 %.)
 	float UpgradeChance[10] = { 1.f, 0.8f, 0.65f, 0.5f, 0.4f, 0.3f, 0.22f, 0.15f, 0.1f, 0.05f };
 	int32 UpgradeCost[10] = { 20, 25, 30, 40, 50, 60, 75, 90, 110, 130 };
-	int32 UpgradeSureCost[10] = { 20, 25, 35, 55, 75, 100, 160, 270, 515, 1130 };
+	// 확정 강화 costs what the step costs on average by chance (a failure drops a level, so the level below has to be
+	// bought again: E[L] = (Cost[L] + (1 - p) E[L-1]) / p), x1.1, rounded - as the table before was (20 25 35 55 75 100
+	// 160 270 515 1130 for the old chances). Raised with the chances (the user, 2026-12-01): past +6 it is out of a
+	// run's reach.
+	int32 UpgradeSureCost[10] = { 20, 40, 70, 160, 380, 1100, 4300, 25000, 225000, 4300000 };
 	// A kick breaks stone only with this much power left when it reaches it (the user, 11-27: "킥 위력이 어느정도 되면
 	// 그땐 돌을 부술 수 있게" - damage decides, not a ban): 240 is past any kick at +0 (100 x Perfect 1.5 x the highest
 	// altitude 1.5 = 225); a high Perfect one does it from +2, a high Good one from +6. Short of it the kick stops and

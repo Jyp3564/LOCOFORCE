@@ -137,7 +137,7 @@ bool FEFPGrowthTable::RunTest(const FString&)
 	using namespace EFPGrowth;
 	const float Chance[10] = { 1.f, 0.8f, 0.65f, 0.5f, 0.4f, 0.3f, 0.22f, 0.15f, 0.1f, 0.05f }; // (much harder, 2026-12-01)
 	const int32 Cost[10] = { 20, 25, 30, 40, 50, 60, 75, 90, 110, 130 };
-	const int32 Sure[10] = { 20, 25, 35, 55, 75, 100, 160, 270, 515, 1130 };
+	const int32 Sure[10] = { 20, 40, 70, 160, 380, 1100, 4300, 25000, 225000, 4300000 };
 	TestEqual(TEXT("ten levels"), MaxLevel(), 10);
 	for (int32 L = 0; L < 10; L++)
 	{
@@ -161,7 +161,7 @@ bool FEFPGrowthUpgrade::RunTest(const FString&)
 	TestTrue(TEXT("a failure drops a level and keeps the coins"), R.Level(EEFPWeapon::Kick) == 1 && R.Coins == 925);
 	TestEqual(TEXT("sure at +1 -> +2"), (int32)R.Upgrade(EEFPWeapon::Kick, true, 0.999f), (int32)EEFPUpgradeResult::Success);
 	TestEqual(TEXT("sure at +2 -> +3 always takes"), (int32)R.Upgrade(EEFPWeapon::Kick, true, 0.999f), (int32)EEFPUpgradeResult::Success);
-	TestTrue(TEXT("at +3, 25 + 35 more"), R.Level(EEFPWeapon::Kick) == 3 && R.Coins == 865);
+	TestTrue(TEXT("at +3, 40 + 70 more"), R.Level(EEFPWeapon::Kick) == 3 && R.Coins == 815);
 	TestEqual(TEXT("+4 under its chance takes"), (int32)R.Upgrade(EEFPWeapon::Kick, false, 0.49f), (int32)EEFPUpgradeResult::Success);
 	// levels are per weapon (the katana is had from the start, 2026-12-01)
 	TestFalse(TEXT("the katana is had already"), R.Grant(EEFPWeapon::Katana));
@@ -275,14 +275,14 @@ bool FEFPGrowthClear::RunTest(const FString&)
 	M.ForceUpgradeRoll(0.97f);
 	TestEqual(TEXT("+3 fails on a bad roll"), (int32)M.Upgrade(false), (int32)EEFPUpgradeResult::Failed);
 	TestEqual(TEXT("down a level"), M.GetRun().Level(EEFPWeapon::Kick), 1);
-	TestEqual(TEXT("coins spent: 20 + 20 + 25 + 30"), M.GetRun().Coins, Coins - 95);
+	TestEqual(TEXT("coins spent: 20 + 20 + 40 + 30"), M.GetRun().Coins, Coins - 110);
 	TestNearlyEqual(TEXT("the trooper follows the drop"), M.GetTrooper()->GetWeaponStats().KickPower, 105.f, 1e-3f);
 	TestEqual(TEXT("the katana +1"), M.GetRun().Level(EEFPWeapon::Katana), 1);
 
 	// on: the next stage keeps it all
 	M.NextStage();
 	TestEqual(TEXT("1-2"), M.GetStageIndex(), 1);
-	TestTrue(TEXT("kept"), M.GetRun().Coins == Coins - 95 && M.GetRun().Has(EEFPWeapon::Katana) && M.GetRun().Level(EEFPWeapon::Kick) == 1);
+	TestTrue(TEXT("kept"), M.GetRun().Coins == Coins - 110 && M.GetRun().Has(EEFPWeapon::Katana) && M.GetRun().Level(EEFPWeapon::Kick) == 1);
 	TestNull(TEXT("the anvil gone"), M.GetForge());
 	TestTrue(TEXT("both weapons to pick from"), M.HasWeaponSelect());
 	return true;
