@@ -25,6 +25,7 @@ void UEFPForgeNpcAnimInstance::Setup(UAnimSequence* InLoop)
 	const USkeletalMeshComponent* C = GetSkelMeshComponent();
 	const USkeletalMesh* M = C ? C->GetSkeletalMeshAsset() : nullptr;
 	if (!M) return;
+	bSetUp = true;
 	const FReferenceSkeleton& Ref = M->GetRefSkeleton();
 	const FString& Side = FEFPTuning::Get().ForgeHammerArm;
 	Input.UpperArm = Ref.FindBoneIndex(FName(*(TEXT("upperarm_") + Side)));

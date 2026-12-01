@@ -68,6 +68,7 @@ class FAPROJECT_API UEFPForgeNpcAnimInstance : public UAnimInstance
 
 public:
 	void Setup(UAnimSequence* InLoop);
+	bool IsSetUp() const { return bSetUp; }
 	/** The hammer's head from the hand's bone, in the bone's space (once, when the hammer is put in the hand). */
 	void SetHammer(const FVector& HeadLocal) { Input.HeadLocal = HeadLocal; }
 	/** This frame: Time s into the two strikes (under 0: none), the head landing at Target (component space). */
@@ -85,4 +86,5 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequence> Loop;
 	FEFPForgeNpcInput Input;
+	bool bSetUp = false;
 };

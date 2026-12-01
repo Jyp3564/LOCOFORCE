@@ -1,5 +1,6 @@
 #include "Game/EFPForge.h"
 #include "Game/EFPForgeNpcAnimInstance.h"
+#include "Game/EFPForgeNpcRig.h"
 #include "Game/EFPCharacterLights.h"
 #include "Core/EFPTuning.h"
 #include "Core/EFPTypes.h"
@@ -8,6 +9,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -99,24 +101,35 @@ void AEFPForge::Build()
 			Npc->SetAnimInstanceClass(UEFPForgeNpcAnimInstance::StaticClass());
 			if (UEFPForgeNpcAnimInstance* A = Cast<UEFPForgeNpcAnimInstance>(Npc->GetAnimInstance()))
 				A->Setup(T.ForgeNpcIdle.IsEmpty() ? nullptr : LoadObject<UAnimSequence>(nullptr, *T.ForgeNpcIdle));
-			// the hammer in the arm that swings it, its handle in the fist and its head out past the thumb
-			if (UStaticMesh* H = T.ForgeHammerMesh.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *T.ForgeHammerMesh))
+			// The hammer: the mesh and its place on the ForgeHammer socket as BP_ForgeNpcRig has them, on her skeleton's
+			// socket - both the user's to set (AEFPForgeNpcRig). Without the socket: on the hand's bone, where the code's
+			// own numbers put it.
+			UStaticMesh* H = nullptr;
+			FTransform OnSocket;
+			AEFPForgeNpcRig::HammerOnSocket(H, OnSocket);
+			if (H)
 			{
 				Hammer->SetStaticMesh(H);
-				const FBox B = H->GetBoundingBox();
-				const double Len = FMath::Max(1.0, B.Max.Z - B.Min.Z);
-				const float S = T.ForgeHammerLength / (float)Len;
-				Hammer->AttachToComponent(Npc, FAttachmentTransformRules::KeepRelativeTransform, FName(*(TEXT("hand_") + T.ForgeHammerArm)));
-				Hammer->SetRelativeScale3D(FVector(S));
-				const FRotator R(T.ForgeHammerPitch, T.ForgeHammerYaw, T.ForgeHammerRoll);
-				// the grip a share of the way up the handle sits in the palm
-				const FVector Grip(B.GetCenter().X, B.GetCenter().Y, B.Min.Z + Len * T.ForgeHammerGrip);
-				Hammer->SetRelativeRotation(R);
-				const FVector At = FVector(T.ForgeHammerOffX, T.ForgeHammerOffY, T.ForgeHammerOffZ) - R.RotateVector(Grip * S);
-				Hammer->SetRelativeLocation(At);
-				// (its head from the hand's bone, in the bone's space: what her strike brings down onto the anvil)
+				const FName Hand(*(TEXT("hand_") + T.ForgeHammerArm));
+				const USkeletalMeshSocket* Socket = Npc->GetSocketByName(AEFPForgeNpcRig::SocketName());
+				const FTransform InHand = OnSocket * (Socket ? Socket->GetSocketLocalTransform() : AEFPForgeNpcRig::DefaultSocket(H));
+				if (Socket)
+				{
+					Hammer->AttachToComponent(Npc, FAttachmentTransformRules::KeepRelativeTransform, AEFPForgeNpcRig::SocketName());
+					Hammer->SetRelativeTransform(OnSocket);
+				}
+				else
+				{
+					Hammer->AttachToComponent(Npc, FAttachmentTransformRules::KeepRelativeTransform, Hand);
+					Hammer->SetRelativeTransform(InHand);
+				}
+				// (its head from the hand's bone, in the bone's space: what her strike brings down onto the anvil. Measured
+				// again every frame in UpdateHammer; this is for the first one, and holds when the socket is on the hand.)
 				if (UEFPForgeNpcAnimInstance* A = Cast<UEFPForgeNpcAnimInstance>(Npc->GetAnimInstance()))
-					A->SetHammer(At + R.RotateVector(FVector(B.GetCenter().X, B.GetCenter().Y, B.Max.Z) * S));
+					if (!Socket || Socket->BoneName == Hand) A->SetHammer(InHand.TransformPosition(AEFPForgeNpcRig::HeadPoint(H)));
+				UE_LOG(LogTemp, Log, TEXT("EFP forge hammer: %s on %s, on the socket %s"), *GetNameSafe(H),
+					Socket ? *FString::Printf(TEXT("socket %s (%s)"), *Socket->SocketName.ToString(), *Socket->BoneName.ToString()) : TEXT("the hand's bone (no socket)"),
+					*OnSocket.ToHumanReadableString());
 			}
 		}
 }
@@ -190,6 +203,9 @@ void AEFPForge::UpdateHammer(double Now)
 		}
 	const FVector Target = Npc->GetComponentTransform().InverseTransformPosition(GetActorTransform().TransformPosition(StrikePoint()));
 	A->SetStrike(bOn ? Since : -1.f, Target);
+	// (the head of the hammer wherever the socket and the blueprint now hold it in her hand)
+	if (Npc->GetNumComponentSpaceTransforms() > 0)
+		if (const FVector Head = AEFPForgeNpcRig::MeasureHead(Npc, Hammer); !Head.IsNearlyZero(1.0)) A->SetHammer(Head);
 }
 
 void AEFPForge::Clank(int32 N)
