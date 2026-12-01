@@ -10,6 +10,5 @@ public class FAprojectEditorTarget : TargetRules
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.V7;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
-		ExtraModuleNames.Add("FAproject");
-	}
+		ExtraModuleNames.Add("FAproject");	}
 }

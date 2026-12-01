@@ -8,6 +8,11 @@ public class FAproject : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// Every file compiles on its own (2026-12-01). Many of them keep short file-scope names in an anonymous namespace
+		// (M, Step, Orange, Sky, White...); in a unity file those collide (C2374) or hide another file's locals (C4459 as
+		// an error) depending on which files happen to be merged, which changed when the file sizes and git state did.
+		bUseUnity = false;
+
 		// Sources live in Core/, Destruction/, Stage/, Tests/ and include each other as "Core/DamageMath.h".
 		PublicIncludePaths.Add(ModuleDirectory);
 
