@@ -90,9 +90,13 @@ bool FEFPFlowFirstAttempt::RunTest(const FString&)
 	TestTrue(TEXT("gathering power at once (the sortie was the confirm)"), M.GetTrooper()->IsGaugeActive());
 	TestEqual(TEXT("run camera"), (int32)AEFPCameraManager::PickShot(M), (int32)EEFPShot::Run);
 	W.Step(0.2f);
+	// (2026-12-03, the user: a sound with the gauge's swing) its tone is up while it swings, gone once judged
+	TestTrue(FString::Printf(TEXT("the gauge's tone sounds (%.2f)"), M.GetTrooper()->GetGaugeHumLevel()), M.GetTrooper()->GetGaugeHumLevel() > 0.5f);
 
 	M.GetTrooper()->DebugPressGauge(0.95f);
 	TestTrue(TEXT("judgement pops up"), M.GetPopups().Num() > 0 && M.GetPopups().Last().Text == TEXT("PERFECT!"));
+	W.Step(0.3f);
+	TestEqual(TEXT("...and stops at the judgement"), M.GetTrooper()->GetGaugeHumLevel(), 0.f);
 	return true;
 }
 
@@ -154,6 +158,25 @@ bool FEFPFlowWeaponSelect::RunTest(const FString&)
 	M.ConfirmSortie();
 	TestEqual(TEXT("Space sorties with it"), (int32)M.GetFlowState(), (int32)EEFPFlowState::Sortie);
 	TestEqual(TEXT("...the katana"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPFlowSounds, "EFP.Flow.TheSeaUnderTheStageAndTheTrainWhileItRuns", FlowFlags)
+bool FEFPFlowSounds::RunTest(const FString&)
+{
+	// (2026-12-03, the user: the sea for stage 1, the train heard while it moves)
+	FEFPModeWorld W;
+	AEFPGameMode& M = *W.Mode;
+	W.StepUntil(4.5f, [&] { return M.GetFlowState() == EEFPFlowState::Scout; });
+	W.Step(1.f);
+	TestTrue(FString::Printf(TEXT("the sea up on 1-1 (%.2f)"), M.GetSeaLevel()), M.GetSeaLevel() > 0.9f);
+	TestTrue(FString::Printf(TEXT("the train running while it goes round (%.2f)"), M.GetTrain()->GetRunningSoundLevel()), M.GetTrain()->GetRunningSoundLevel() > 0.5f);
+	W.Step(0.3f);
+	M.ConfirmSortie();
+	if (!TestTrue(TEXT("on the rail"), W.StepUntil(5.f, [&] { return M.GetFlowState() == EEFPFlowState::Ready; }))) return false;
+	W.Step(3.f);
+	TestTrue(FString::Printf(TEXT("quiet once it hovers (%.2f)"), M.GetTrain()->GetRunningSoundLevel()), M.GetTrain()->GetRunningSoundLevel() < 0.15f);
+	TestTrue(TEXT("the sea still there"), M.GetSeaLevel() > 0.9f);
 	return true;
 }
 

@@ -103,10 +103,15 @@ public:
 	FVector GetBodyCenter() const;
 	/** After the attempt: down on something below (the fall after a kick or a crash is over). */
 	bool HasLanded() const { return bLanded; }
+	/** A glide that ran into something without attacking (2026-12-03, the user): the body goes limp, a ragdoll on its
+	 *  physics asset, until the next attempt. */
+	bool IsRagdoll() const { return bRagdoll; }
 	/** Footsteps heard so far (each foot coming down in the run). */
 	int32 GetStepsTaken() const { return StepsTaken; }
 	/** The flight wind's loudness, 0..1 (rises with the speed in the air). */
 	float GetWindLevel() const { return WindLevel; }
+	/** The gauge tone's level (0 silent .. 1 while the gauge swings). */
+	float GetGaugeHumLevel() const { return GaugeHumLevel; }
 	/** Height of the body centre above the ground or sea straight below (m); y + 2 if nothing is under it. */
 	float GetAltitudeM() const;
 	float GetAltitudeMultiplier() const;
@@ -252,6 +257,11 @@ private:
 	void Launch();
 	void GlideStep(float Dt);
 	void Contact(UPrimitiveComponent* Comp, const FVector& Dir);
+	void StartRagdoll(const FVector& Dir, float SpeedMS);
+	void StopRagdoll();
+	void RagdollStep(float Dt);
+	bool bRagdoll = false;
+	float RagdollStill = 0.f;
 	void StartKick();
 	void KickStep(float Dt);
 	void StartCharge();
@@ -356,6 +366,11 @@ private:
 	float WindLevel = 0.f;
 	bool bWasDiving = false;
 	void UpdateFlightWind(float Dt);
+	/** The timing gauge swinging (2026-12-03, the user): a charged tone whose pitch rides the gauge up and down. */
+	UPROPERTY(VisibleAnywhere, Category = "EFP")
+	TObjectPtr<class UAudioComponent> GaugeHum;
+	float GaugeHumLevel = 0.f;
+	void UpdateGaugeHum(float Dt);
 	double LastDustPuff = -1.0;
 	bool bAuraOn = false;
 

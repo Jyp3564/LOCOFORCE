@@ -55,10 +55,10 @@ namespace EFPAssets
 		// KickPoseFoot: foot_r in each one's retargeted AS_Trooper_KickHold (Saved/retarget_characters.log "kick" lines).
 		// The trooper (the Tester), Lily, Hat and Bun were deleted on the user's word (2026-11-24), assets and all.
 		const FCharacterDef GCharacters[] = {
-			{ TEXT("Grandma"), TEXT("할머니"), TEXT("/Game/EFP/Characters/Grandma/SK_Grandma.SK_Grandma"), TEXT("Grandma"), FVector(-12.0, 33.0, 26.0), true, true },
-			{ TEXT("Ryu"), TEXT("류"), TEXT("/Game/KPOP_RYU/Mesh/SK_RYU_CASUAL_01.SK_RYU_CASUAL_01"), TEXT("Ryu"), FVector(-17.0, 35.0, 31.0), false },
+			{ TEXT("Grandma"), TEXT("Grandma"), TEXT("/Game/EFP/Characters/Grandma/SK_Grandma.SK_Grandma"), TEXT("Grandma"), FVector(-12.0, 33.0, 26.0), true, true },
+			{ TEXT("Ryu"), TEXT("Ryu"), TEXT("/Game/KPOP_RYU/Mesh/SK_RYU_CASUAL_01.SK_RYU_CASUAL_01"), TEXT("Ryu"), FVector(-17.0, 35.0, 31.0), false },
 			// Ryu in her performance outfit with Lily's head and a bun (the user's RYU_PERF_ourface.blend)
-			{ TEXT("RyuPerf"), TEXT("무대 류"), TEXT("/Game/EFP/Characters/RyuPerf/SK_RyuPerf.SK_RyuPerf"), TEXT("RyuPerf"), FVector(-13.0, 45.0, 31.0) },
+			{ TEXT("RyuPerf"), TEXT("Lina"), TEXT("/Game/EFP/Characters/RyuPerf/SK_RyuPerf.SK_RyuPerf"), TEXT("RyuPerf"), FVector(-13.0, 45.0, 31.0) },
 		};
 	}
 

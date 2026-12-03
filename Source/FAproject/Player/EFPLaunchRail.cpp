@@ -8,6 +8,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -75,6 +78,10 @@ AEFPLaunchRail::AEFPLaunchRail()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("PadStart"));
+	TurnMotor = CreateDefaultSubobject<UAudioComponent>(TEXT("TurnMotor"));
+	TurnMotor->SetupAttachment(RootComponent);
+	TurnMotor->bAutoActivate = false;
+	TurnMotor->bAllowSpatialization = false;
 
 	auto MakePiece = [this](const TCHAR* Name, double StartS, double EndS)
 	{
@@ -113,6 +120,9 @@ void AEFPLaunchRail::BeginPlay()
 {
 	Super::BeginPlay();
 	BuildDressing();
+	TurnMotor->SetSound(LoadObject<USoundBase>(nullptr, TEXT("/Game/EFP/Audio/SW_DeckTurn.SW_DeckTurn")));
+	TurnStartSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/EFP/Audio/SW_DeckTurnStart.SW_DeckTurnStart"));
+	TurnStopSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/EFP/Audio/SW_DeckTurnStop.SW_DeckTurnStop"));
 }
 
 UInstancedStaticMeshComponent* AEFPLaunchRail::AddGroup(UStaticMesh* Mesh, const FLinearColor& Color, bool bShadow)
@@ -362,6 +372,28 @@ void AEFPLaunchRail::SetTurn(float Turn)
 	TurnNow = FMath::Clamp(Turn, 0.f, 1.f);
 	const FTransform Xf = PoseOnTrain(TurnNow) * TrainXf();
 	SetActorLocationAndRotation(Xf.GetLocation(), Xf.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void AEFPLaunchRail::SetTurnMotor(float Level)
+{
+	if (!TurnMotor || !TurnMotor->Sound) return;
+	const FEFPTuning& T = FEFPTuning::Get();
+	if (Level <= 0.f)
+	{
+		if (TurnMotor->IsPlaying()) TurnMotor->FadeOut(T.DeckTurnFadeOut, 0.f);
+		return;
+	}
+	Level = FMath::Min(Level, 1.f);
+	if (!TurnMotor->IsPlaying()) TurnMotor->Play();
+	TurnMotor->SetVolumeMultiplier(T.DeckTurnVolume * FMath::Lerp(T.DeckTurnIdleLevel, 1.f, Level));
+	TurnMotor->SetPitchMultiplier(FMath::Lerp(T.DeckTurnPitch[0], T.DeckTurnPitch[1], Level));
+}
+
+void AEFPLaunchRail::TurnClunk(bool bStop)
+{
+	const FEFPTuning& T = FEFPTuning::Get();
+	if (USoundBase* S = bStop ? TurnStopSound.Get() : TurnStartSound.Get())
+		UGameplayStatics::PlaySound2D(this, S, bStop ? T.DeckTurnStopVolume : T.DeckTurnStartVolume);
 }
 
 FVector AEFPLaunchRail::GetAimStart() const

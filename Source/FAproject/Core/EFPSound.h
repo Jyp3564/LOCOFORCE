@@ -49,6 +49,16 @@ namespace EFPSound
 	FAPROJECT_API int32 NumTakes(EEFPSfx Sfx);
 	/** How many times Sfx was asked for since start (tests: audio is off headless). */
 	FAPROJECT_API int32 PlayCount(EEFPSfx Sfx);
-	/** The air rushing past in flight: a looping wind (Free Sounds Pack), played by the trooper's own audio component. */
+	/** The air rushing past in flight: a skydiving wind roar (2026-12-03, /Game/EFP/Audio/SW_FlightWind from
+	 *  Tools/Audio/make_flight_sounds.py; the Free Sounds Pack's ambient wind loop if it's missing), played by the
+	 *  trooper's own audio component. */
 	FAPROJECT_API USoundBase* FlightWind();
+	/** Loops of their own (2026-12-03, the user's sound list), all in /Game/EFP/Audio: the timing gauge's swinging tone
+	 *  (SW_GaugeCharge), the train running (SW_TrainRunning), the island stages' sea (SW_SeaWaves, the user's recording). */
+	/** (2026-12-03: SW_GaugeCharge is out; FEFPTuning::GaugeChargeSound names the gauge's sound, null when empty.) */
+	FAPROJECT_API USoundBase* GaugeCharge();
+	/** The cue going into the attack from the glide (FEFPTuning::AttackCueSound; null when empty). */
+	FAPROJECT_API USoundBase* AttackCue();
+	FAPROJECT_API USoundBase* TrainRunning();
+	FAPROJECT_API USoundBase* SeaWaves();
 }

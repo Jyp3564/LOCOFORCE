@@ -94,12 +94,13 @@ void AEFPCharacterSelect::PlayStance(int32 Slot, bool bPicked)
 	// Picked: her own business (Tools/Anim/make_seat_clips.py); the rest sit. Before the clips are made: the standing idle.
 	UAnimSequence* Clip = EFPAssets::CharacterAnim(Char, bPicked ? TEXT("AS_Sit_Show") : TEXT("AS_Sit_Idle"));
 	if (!Clip) Clip = EFPAssets::CharacterAnim(Char, TEXT("M_Idle_Anim"));
-	// (Grandma's thumping hand is a fist: the sword grip's fingers over the clip's open hand)
-	UAnimSequence* Fist = bPicked && FCString::Stricmp(EFPAssets::Character(Char).Id, TEXT("Grandma")) == 0
-		? EFPAssets::CharacterAnim(Char, TEXT("AS_Trooper_IdleKatana")) : nullptr;
+	// (2026-12-03: Grandma's picked clip rubs her back with the open hand - the sword grip's fist is no longer laid over it)
+	UAnimSequence* Fist = nullptr;
 	if (Clip) Clips.AddUnique(Clip);
-	if (Fist) Clips.AddUnique(Fist);
-	A->Play(Clip, true, 0.3f, 1.f, false, bPicked);
+	// (Lina's two clips are one sitting mirrored - right leg crossed / left leg crossed, 2026-12-03: a slower crossfade
+	// so the legs swap over rather than snap)
+	const bool bLegSwap = FCString::Stricmp(EFPAssets::Character(Char).Id, TEXT("RyuPerf")) == 0;
+	A->Play(Clip, true, bLegSwap ? FEFPTuning::Get().SelectLegSwapBlend : 0.3f, 1.f, false, bPicked);
 	A->SetGrip(Fist);
 }
 
@@ -111,6 +112,7 @@ void AEFPCharacterSelect::SetPicked(int32 Slot)
 	Picked = Slot;
 	if (Was != INDEX_NONE) PlayStance(Was, false);
 	if (Picked != INDEX_NONE) PlayStance(Picked, true);
+	PickedAt = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
 }
 
 FVector AEFPCharacterSelect::GetFeet(int32 Slot) const
@@ -165,9 +167,40 @@ void AEFPCharacterSelect::Tick(float DeltaSeconds)
 	const FTransform Tf = GetActorTransform();
 	Blinks.SetNum(Bodies.Num());
 	HeadZ.SetNum(Bodies.Num());
+	Faces.SetNum(Bodies.Num());
 	for (int32 I = 0; I < Bodies.Num(); I++)
 	{
 		Blinks[I].Tick(Bodies[I], RDt);
+		// Grandma's face (2026-12-03, the user: sitting tall, and picked "허리 아픈 척"): a smug little smile while she sits
+		// tall; picked, a wince (squint, brows down and in, nose scrunched, a frown) that lets go while she peeks up -
+		// the peek's shares as make_seat_clips.py's peek_in .. peek_out, timed from the pick (her clip restarts there).
+		const int32 Char = EFPAssets::SelectableCharacter(I);
+		if (FCString::Stricmp(EFPAssets::Character(Char).Id, TEXT("Grandma")) == 0)
+		{
+			FVector2f Want(T.SelectGrandmaSmile, 0.f);
+			if (I == Picked)
+			{
+				const UAnimSequence* Show = EFPAssets::CharacterAnim(Char, TEXT("AS_Sit_Show"));
+				const float Len = Show ? Show->GetPlayLength() : 4.f;
+				const float P = Len > 0.f ? FMath::Fmod((float)(Now - PickedAt), Len) / Len : 0.f;
+				const float Peek = FMath::SmoothStep(0.52f, 0.60f, P) * (1.f - FMath::SmoothStep(0.74f, 0.84f, P));
+				Want = FVector2f(0.f, T.SelectGrandmaWince * (1.f - 0.85f * Peek));
+			}
+			FVector2f& F = Faces[I];
+			F.X = RDt > 0.f ? FMath::FInterpTo(F.X, Want.X, RDt, 8.f) : Want.X;
+			F.Y = RDt > 0.f ? FMath::FInterpTo(F.Y, Want.Y, RDt, 10.f) : Want.Y;
+			USkeletalMeshComponent* B = Bodies[I];
+			B->SetMorphTarget(TEXT("Mouth_Smile_L"), F.X);
+			B->SetMorphTarget(TEXT("Mouth_Smile_R"), F.X * 0.6f);
+			for (const TCHAR* S : { TEXT("_L"), TEXT("_R") })
+			{
+				B->SetMorphTarget(*(FString(TEXT("Eye_Squint")) + S), F.Y * 0.8f);
+				B->SetMorphTarget(*(FString(TEXT("Brow_Drop")) + S), F.Y * 0.7f);
+				B->SetMorphTarget(*(FString(TEXT("Brow_Raise_Inner")) + S), F.Y * 0.6f);
+			}
+			B->SetMorphTarget(TEXT("Nose_Scrunch"), F.Y * 0.5f);
+			B->SetMorphTarget(TEXT("Mouth_Frown"), F.Y * 0.6f);
+		}
 		const double Z = Tf.InverseTransformPosition(Bodies[I]->GetSocketLocation(TEXT("head"))).Z;
 		HeadZ[I] = HeadZ[I] <= FEFPCoachLounge::FloorZ || RDt <= 0.f ? Z : FMath::FInterpTo(HeadZ[I], Z, RDt, 1.5f);
 	}

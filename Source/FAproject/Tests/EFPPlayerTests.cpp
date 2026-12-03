@@ -328,8 +328,9 @@ bool FEFPSpeedShock::RunTest(const FString&)
 	const int32 Rings = W.Trooper->GetSpeedShockRings();
 	AddInfo(FString::Printf(TEXT("kick: %d rings in %.1f s"), Rings, Run + 0.1f));
 	TestTrue(TEXT("rings left behind along the way"), Rings >= 1 + FMath::FloorToInt(T.KickSpeed * Run / T.SpeedShockSpacing) - 1);
-	TestEqual(TEXT("the kick's own boom is the break's sound"), EFPSound::PlayCount(EEFPSfx::SpeedBreak), Breaks0);
-	TestEqual(TEXT("each ring after it sounds"), EFPSound::PlayCount(EEFPSfx::SpeedRing) - Rings0, Rings - 1);
+	// (silent since 2026-12-03, the user: the sonic boom's sound taken out - the wind carries the speed)
+	TestEqual(TEXT("the break makes no sound"), EFPSound::PlayCount(EEFPSfx::SpeedBreak), Breaks0);
+	TestEqual(TEXT("nor the rings"), EFPSound::PlayCount(EEFPSfx::SpeedRing), Rings0);
 
 	// A Perfect kick's own sonic boom is the break: no second ring on top of it.
 	FEFPPlayWorld P(0);
@@ -372,6 +373,11 @@ bool FEFPSoundsLoad::RunTest(const FString&)
 	for (EEFPSfx S : { EEFPSfx::KickHit, EEFPSfx::KickBoom, EEFPSfx::Whoosh })
 		TestEqual(FString::Printf(TEXT("sfx %d: two takes"), (int32)S), EFPSound::NumTakes(S), 2);
 	TestNotNull(TEXT("flight wind loop"), EFPSound::FlightWind());
+	TestTrue(TEXT("...the skydive roar of our own"), EFPSound::FlightWind() && EFPSound::FlightWind()->GetName() == TEXT("SW_FlightWind"));
+	// (the gauge's own tone is out since 2026-12-03; its sound is whatever FEFPTuning::GaugeChargeSound names)
+	TestEqual(TEXT("the gauge's sound is the tuned one"), EFPSound::GaugeCharge() != nullptr, !FEFPTuning::Get().GaugeChargeSound.IsEmpty());
+	TestNotNull(TEXT("the train running"), EFPSound::TrainRunning());
+	TestNotNull(TEXT("the sea"), EFPSound::SeaWaves());
 	// The wind comes up in flight
 	FEFPPlayWorld W(0);
 	TestEqual(TEXT("on the rail: no wind"), W.Trooper->GetWindLevel(), 0.f);
@@ -845,6 +851,20 @@ bool FEFPGlideContactEnds::RunTest(const FString&)
 	W.Trooper->SetSteer(FVector2D(0, 1));
 	TestTrue(TEXT("attempt ends"), W.StepUntil(20.f, [&] { return W.Trooper->GetState() == EEFPPlayerState::Done; }));
 	TestEqual(TEXT("by contact"), Collided, 1);
+	// No attack, flown into it (the user, 2026-12-03): she goes limp - a ragdoll on her physics asset
+	USkeletalMeshComponent* Body = W.Trooper->GetModel();
+	if (!TestNotNull(TEXT("a physics asset to go limp on"), Body->GetPhysicsAsset())) return false;
+	TestTrue(TEXT("a ragdoll"), W.Trooper->IsRagdoll() && Body->IsSimulatingPhysics());
+	const FVector At = W.Trooper->GetFeet();
+	TestTrue(TEXT("it comes to rest"), W.StepUntil(8.f, [&] { return W.Trooper->HasLanded(); }));
+	AddInfo(FString::Printf(TEXT("ragdoll moved %.1f m"), (W.Trooper->GetFeet() - At).Size() / EFP::M));
+	TestTrue(TEXT("the actor stays with the body"), FVector::Dist(W.Trooper->GetBodyCenter(), Body->GetSocketLocation(TEXT("pelvis"))) < 50.0);
+	// The next attempt: back on her feet on the rail
+	W.Trooper->ResetToStart();
+	TestTrue(TEXT("not limp after a reset"), !W.Trooper->IsRagdoll() && !Body->IsSimulatingPhysics());
+	TestTrue(TEXT("the body back under the actor"), Body->GetAttachParent() == W.Trooper->GetRootComponent());
+	W.Step(0.2f);
+	TestTrue(TEXT("and drawn where the trooper is"), FVector::Dist(Body->GetComponentLocation(), W.Trooper->GetFeet()) < 300.0);
 	return true;
 }
 

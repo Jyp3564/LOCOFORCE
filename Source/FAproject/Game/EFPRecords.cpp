@@ -1,5 +1,7 @@
 #include "Game/EFPRecords.h"
 #include "Kismet/GameplayStatics.h"
+#include "AudioDevice.h"
+#include "Engine/Engine.h"
 
 UEFPRecords* UEFPRecords::Load()
 {
@@ -12,4 +14,24 @@ UEFPRecords* UEFPRecords::Load()
 void UEFPRecords::Save()
 {
 	UGameplayStatics::SaveGameToSlot(this, Slot, 0);
+}
+
+float& UEFPRecords::LiveMouseSensitivity()
+{
+	static float V = 1.f;
+	return V;
+}
+
+float& UEFPRecords::LiveMasterVolume()
+{
+	static float V = 1.f;
+	return V;
+}
+
+void UEFPRecords::ApplyMasterVolume(float Volume)
+{
+	LiveMasterVolume() = FMath::Clamp(Volume, 0.f, 1.f);
+	if (GEngine)
+		if (FAudioDeviceHandle Device = GEngine->GetMainAudioDevice())
+			Device->SetTransientPrimaryVolume(LiveMasterVolume());
 }

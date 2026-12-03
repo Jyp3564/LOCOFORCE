@@ -28,6 +28,7 @@
 #include "Core/EFPTimeSubsystem.h"
 #include "Core/EFPTuning.h"
 #include "Core/EFPSound.h"
+#include "Components/AudioComponent.h"
 #include "Core/EFPCollision.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -595,7 +596,7 @@ void AEFPGameMode::ConfirmCharacter()
 		CharacterSelect->Destroy();
 		CharacterSelect = nullptr;
 	}
-	EFPSound::Play(this, EEFPSfx::Draw, 0.6f);
+	// (no sound as the stage comes up any more - the weapon-draw "스릉" here; the user, 2026-12-03)
 	UE_LOG(LogEFPFlow, Log, TEXT("Playing as %s"), EFPAssets::Character(CharacterIndex).Id);
 	// on to the first look at the structure, as a game without the screen starts
 	bFullSortie = true;
@@ -924,6 +925,7 @@ void AEFPGameMode::BeginAttempt(bool bObserve)
 	// The first look at a stage: the deck lies along the flatcars until Space turns it to the island (2026-11-25);
 	// every later attempt finds it turned.
 	Rail->SetTurn(bObserve ? 0.f : 1.f);
+	Rail->SetTurnMotor(0.f);
 	DeckTurnStart = -1.0;
 	// The sortie leaves from wherever the train is, on the move: the ride line is held in the rail's space and the
 	// trooper is carried along on it (probed after the stage is built so it finds the rail top, not leftovers).
@@ -988,6 +990,7 @@ void AEFPGameMode::ConfirmSortie()
 void AEFPGameMode::EnterScout()
 {
 	EnterPhase(EEFPFlowState::Scout);
+	if (Rail) Rail->SetTurnMotor(0.f);
 	RefreshTargetViews();
 }
 
@@ -1096,6 +1099,8 @@ void AEFPGameMode::StartDeckTurn()
 {
 	if (Flow != EEFPFlowState::Observe || DeckTurnStart >= 0.0) return;
 	DeckTurnStart = GetWorld()->GetRealTimeSeconds();
+	bDeckTurnLocked = false;
+	if (Rail) Rail->TurnClunk(false);
 }
 
 void AEFPGameMode::StartReady()
@@ -1211,6 +1216,18 @@ void AEFPGameMode::ApplyShakeLevel()
 	if (UEFPTimeSubsystem* Time = UEFPTimeSubsystem::Get(this)) Time->ViewShakeScale = FMath::Clamp(ShakeLevel, 0, 2) * 0.5f;
 }
 
+void AEFPGameMode::SetShakeLevel(int32 Level, bool bSave)
+{
+	ShakeLevel = FMath::Clamp(Level, 0, 2);
+	ApplyShakeLevel();
+	if (bSave && GetGameInstance() && !GIsAutomationTesting)
+		if (UEFPRecords* R = UEFPRecords::Load())
+		{
+			R->ShakeLevel = ShakeLevel;
+			R->Save();
+		}
+}
+
 void AEFPGameMode::CycleShake()
 {
 	// Full -> half -> off -> full
@@ -1232,6 +1249,7 @@ void AEFPGameMode::Tick(float DeltaSeconds)
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (const AActor* A = LastKill.Get()) LastKillLocation = A->GetActorLocation();
 	UpdateZoneDim();
+	UpdateSea(DeltaSeconds);
 	UpdateSlowTimeFx();
 	// The deck's lamps (the user, 2026-11-27): dark until the run, then lit a pair at a time just ahead of the trooper
 	// as she goes by; all lit once she is off the lip, dark again when she is back at the start.
@@ -1753,6 +1771,14 @@ void AEFPGameMode::Tick(float DeltaSeconds)
 			const double A = (GetWorld()->GetRealTimeSeconds() - DeckTurnStart) / FMath::Max(0.01f, T.DeckTurnTime);
 			const float U = (float)FMath::Min(A, 1.0);
 			Rail->SetTurn(U * U * (3.f - 2.f * U));
+			// the turntable's motor while it goes (smoothstep's speed 6u(1-u), 1.5 at the middle), its knock locking in
+			if (U < 1.f) Rail->SetTurnMotor(6.f * U * (1.f - U) / 1.5f);
+			else if (!bDeckTurnLocked)
+			{
+				bDeckTurnLocked = true;
+				Rail->SetTurnMotor(0.f);
+				Rail->TurnClunk(true);
+			}
 			if (A >= 1.0 + T.DeckTurnHold / FMath::Max(0.01f, T.DeckTurnTime)) EnterScout();
 		}
 		break;
@@ -1884,4 +1910,30 @@ void AEFPGameMode::UpdateSlowTimeFx()
 	SlowFxShown = bOn;
 	for (FWeightedBlendable& B : SlowTimeVolume->Settings.WeightedBlendables.Array)
 		if (B.Object == SlowTimeMat) B.Weight = bOn ? 1.f : 0.f;
+}
+
+void AEFPGameMode::UpdateSea(float Dt)
+{
+	// The island stages' sea (the user's recording, 2026-12-03: "stage 1에 들어갈 환경 음악"): under every region-1 stage,
+	// from the first look at it to the anvil; not on the title (its film has the train alone) or the character select.
+	const FEFPTuning& T = FEFPTuning::Get();
+	const bool bOn = Flow != EEFPFlowState::Loading && Flow != EEFPFlowState::Title && Flow != EEFPFlowState::Select
+		&& EFPStages::Get(StageIndex).Region == 1;
+	SeaLevel = FMath::FInterpConstantTo(SeaLevel, bOn ? 1.f : 0.f, Dt, 1.f / FMath::Max(0.05f, T.SeaFadeTime));
+	if (!Sea)
+	{
+		USoundBase* S = EFPSound::SeaWaves();
+		if (!S) return;
+		Sea = NewObject<UAudioComponent>(this, TEXT("Sea"));
+		Sea->bAutoActivate = false;
+		Sea->bAllowSpatialization = false;
+		Sea->SetSound(S);
+		Sea->RegisterComponent();
+	}
+	if (SeaLevel > 0.f)
+	{
+		if (!Sea->IsPlaying()) Sea->Play(FMath::FRandRange(0.f, 80.f)); // (a different stretch of the waves each time)
+		Sea->SetVolumeMultiplier(SeaLevel * T.SeaVolume);
+	}
+	else if (Sea->IsPlaying()) Sea->Stop();
 }

@@ -1,6 +1,6 @@
 // Keys from the spec's 조작 table, read with plain key bindings for now. Any key or a left click skips the observe
 // shot and the sortie cut; on the character select and the result screen the cursor comes out for the HUD's
-// bodies and buttons (the character select also takes A / D, the arrows, Q / E, the wheel, 1-3, Space and Enter). Esc pauses and opens the graphics settings (WBP_MenuSettings from SIMPLE GRAPHICS MENU, Fab).
+// bodies and buttons (the character select also takes A / D, the arrows, Q / E, the wheel, 1-3, Space and Enter). Esc pauses and opens the settings screen (UEFPSettingsWidget, Post's layout; 2026-12-03).
 
 #pragma once
 
@@ -46,12 +46,15 @@ private:
 
 public:
 	bool IsMenuOpen() const { return SettingsMenu != nullptr; }
+	class UEFPSettingsWidget* GetSettings() const { return SettingsMenu; }
 	/** The title's 설정: the Esc menu (closed again with Esc). */
 	void OpenSettings() { if (!IsMenuOpen()) ToggleMenu(); }
 
 private:
-	/** Esc: the graphics settings of SIMPLE GRAPHICS MENU (Fab) over the paused game; Esc again closes it. */
+	/** Esc: the settings screen (UEFPSettingsWidget, Post's layout, 2026-12-03) over the paused game; Esc again closes it. */
 	UPROPERTY(Transient)
-	TObjectPtr<class UUserWidget> SettingsMenu;
+	TObjectPtr<class UEFPSettingsWidget> SettingsMenu;
+	/** The screen has gone: unpause, the input back. */
+	void CloseSettingsDone();
 	bool bCursorFree = false;
 };

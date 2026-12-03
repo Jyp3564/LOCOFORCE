@@ -75,4 +75,8 @@ private:
 	float CamFov = 80.f;
 	bool bCamSet = false;
 	double LastReal = -1.0;
+	/** Real time the picked one was picked (Grandma's wince follows her clip from there). */
+	double PickedAt = 0.0;
+	/** Grandma's face per slot: X the smug smile sitting tall, Y the wince when picked (eased toward their targets). */
+	TArray<FVector2f> Faces;
 };

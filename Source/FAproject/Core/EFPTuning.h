@@ -161,10 +161,44 @@ struct FEFPTuning
 	// whatever the speed; the lead by time was 10-15 m out. SpeedShockLead stays as a knob, at 0.)
 	float SpeedShockLead = 0.f;
 	float SpeedShockAhead = 1.5f;      // m in front of the body centre
-	// Their sound (Easy Shockwaves): the break, and each ring after it, quieter and pitched a little at random. The
-	// attack's own sonic boom already sounds at its start: no break sound on top of it then.
+	// The ragdoll (2026-12-03, the user: gliding into something without attacking goes limp): thrown back off what it
+	// hit at RagdollBounce x the flight speed and up at RagdollPop m/s, its bodies RagdollMassScale as heavy (light, so
+	// it doesn't shove the structure about), colliding with the ground and the blocks only.
+	float RagdollBounce = 0.1f;
+	float RagdollMaxBack = 5.f;       // m/s: never thrown back harder than this (at 0.25 x 40 m/s she landed 15-20 m off)
+	float RagdollPop = 3.f;
+	float RagdollSpin = 4.f;           // rad/s tumble
+	float RagdollMassScale = 0.15f;
+	float RagdollRestSpeed = 0.6f;     // m/s: under this for 0.4 s it counts as landed
+	// Their sound was taken out (the user, 2026-12-03); these two volumes are unused since.
 	float SpeedBreakVolume = 0.9f;
 	float SpeedRingVolume = 0.35f;
+	// The sound pass (the user, 2026-12-03), loops in /Game/EFP/Audio (Tools/Audio/make_flight_sounds.py):
+	// - the flight's wind (a skydiving roar, after a battle-royale drop): from the burst to the landing, its level
+	//   following the speed (10 m/s quiet .. 50 m/s full), volume x FlightWindVolume, pitch FlightWindPitch[0..1]
+	float FlightWindVolume = 1.5f;
+	float FlightWindPitch[2] = { 0.85f, 1.25f };
+	// - the timing gauge swinging after the first Space: a charged tone whose pitch rides the gauge (0 -> [0], full -> [1]).
+	//   2026-12-03 the user: "게이지가 차오르고 하는 소리 제거", a sound from weloveindies.com in its place - our
+	//   procedural SW_GaugeCharge is out; GaugeChargeSound names the new one (empty: the gauge is silent).
+	FString GaugeChargeSound;
+	//   (true: GaugeChargeSound loops under the swing with the pitch riding it; false: played once as the gauge starts)
+	bool bGaugeChargeLoops = false;
+	float GaugeHumVolume = 0.45f;
+	float GaugeHumPitch[2] = { 0.75f, 1.7f };
+	// - going into the attack from the glide (the left click; 2026-12-03 the user: "좌클릭 누를 때 다들 공격으로 전환한다는
+	//   느낌의 소리", from weloveindies.com): a cue under the attack's own sounds, both weapons (empty: none yet)
+	FString AttackCueSound;
+	float AttackCueVolume = 0.8f;
+	float AttackCuePitch = 1.f;
+	// - the train running while it goes round (its own 3D sound at the train: loud on the deck, gone by the island);
+	//   eased out as it stops to hover, pitch 0.85 .. 1 with its speed
+	float TrainRunningVolume = 0.8f;
+	float TrainRunningInnerM = 40.f;    // full volume within this, m
+	float TrainRunningFalloffM = 260.f; // silent this much further out, m
+	// - the island stages' sea (the user's recording): under everything once a stage is up, not on the title or select
+	float SeaVolume = 0.55f;
+	float SeaFadeTime = 1.5f;
 	// Flight vapour (2026-11-27, the user, after a UE5 flight clip: youtube shorts 75V1zMo5CzM - "perfect일 때만", "빨리
 	// 날 때 나오는 연출까지"). then "normal에선 제거, good에선 손, perfect에선 손,발" and "활공 중과 똑같이 ... 기존에 있던
 	// 효과 제거"). At speed (the burst, the glide, the attack), in place of the two wind lines: a thin white streak off
@@ -717,13 +751,15 @@ struct FEFPTuning
 	//    in 50 ms: what the user heard as light), now quieter and pitched down over the body;
 	//  - the weight: Hit_Generic_5 - a thump (82 % under 300 Hz).
 	// The second blow a little higher than the first.
+	// 2026-12-03 the user: "강화할 때 기존의 까랑까랑한 소리로 변경" - back to the bright ring alone, Blacksmithing at its
+	// own pitch and the volume it had before 12-01; the body and thud layers are emptied (paths above if wanted again).
 	FString ForgeStrikeSound = TEXT("/Game/Free_Sounds_Pack/cue/Blacksmithing_1-1_Cue.Blacksmithing_1-1_Cue");
-	float ForgeStrikeVolume = 0.55f;
-	float ForgeStrikePitch = 0.75f;
-	FString ForgeStrikeLowSound = TEXT("/Game/Free_Sounds_Pack/cue/Shield_Metal_Impact_1-3_Cue.Shield_Metal_Impact_1-3_Cue");
+	float ForgeStrikeVolume = 0.8f;
+	float ForgeStrikePitch = 1.f;
+	FString ForgeStrikeLowSound;
 	float ForgeStrikeLowVolume = 1.f;
 	float ForgeStrikeLowPitch = 0.85f;
-	FString ForgeStrikeThudSound = TEXT("/Game/Free_Sounds_Pack/cue/Hit_Generic_5-1_Cue.Hit_Generic_5-1_Cue");
+	FString ForgeStrikeThudSound;
 	float ForgeStrikeThudVolume = 0.5f;
 	float ForgeStrikeThudPitch = 1.f;
 	float ForgeStrikeSecondPitch = 1.06f;
@@ -753,6 +789,15 @@ struct FEFPTuning
 	float ObserveSkipAfter = 0.2f;  // any key turns the deck in the observe shot after this
 	float DeckTurnTime = 1.6f;      // s: the deck turning from along the train to the island (the user, 11-25)
 	float DeckTurnHold = 0.4f;      // s: then held in the observe shot before scouting
+	// Its sound (2026-12-03, the user: "점프대가 회전할 때 중장비가 회전하는 소리"; AEFPLaunchRail::SetTurnMotor): the
+	// motor loop's volume, its level when barely moving (x DeckTurnVolume), pitch slow..fast, fade at the end; the
+	// knocks of setting off and locking in place.
+	float DeckTurnVolume = 0.9f;
+	float DeckTurnIdleLevel = 0.55f;
+	float DeckTurnPitch[2] = { 0.8f, 1.1f };
+	float DeckTurnFadeOut = 0.25f;
+	float DeckTurnStartVolume = 0.8f;
+	float DeckTurnStopVolume = 1.f;
 	float SortieSkipAfter = 0.15f;  // and the sortie cut after this
 	float SortieRailBlend = 0.6f;   // wide train shot -> rail shot
 	// Scouting on the train (2026-11-19 readability report): the observe and the weapon select folded into the wait for
@@ -903,6 +948,12 @@ struct FEFPTuning
 	float SelectCloseFov = 44.f;
 	float SelectCamEase = 0.22f;
 	float SelectLampCandela = 6.f;
+	// Lina's crossfade between her two sittings (right leg crossed / left, 2026-12-03): s, slow enough that the legs swap over
+	float SelectLegSwapBlend = 0.7f;
+	// Grandma on the select (2026-12-03): the smug smile while she sits tall (Mouth_Smile_L, a little less on the right)
+	// and the wince when picked (her pretend bad back), morph weights 0..1.
+	float SelectGrandmaSmile = 0.35f;
+	float SelectGrandmaWince = 1.f;
 	// The playable characters' own lights (AEFPCharacterLights, 2026-11-24): lux (the sun is 8) and where each comes
 	// from round the camera - degrees toward its right from straight behind it (the rim: from behind the subject), and up.
 	float CharKeyLux = 5.f;

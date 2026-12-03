@@ -7,6 +7,7 @@
 #include "Core/EFPAssets.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Game/EFPPlayerController.h"
+#include "Game/EFPSettingsWidget.h"
 #include "Stage/EFPStage.h"
 #include "Stage/EFPStageData.h"
 #include "Player/EFPPlayer.h"
@@ -386,21 +387,22 @@ void AEFPHUD::DrawHUD()
 		const double Real = GetWorld()->GetRealTimeSeconds();
 		if (AEFPPlayerController* PC = Cast<AEFPPlayerController>(GetOwningPlayerController()); PC && MenuAt >= 0.f)
 		{
-			if (MenuStep == 0 && Real >= MenuAt) { PC->OpenSettings(); MenuStep = 1; }
+			if (MenuStep == 0 && Real >= MenuAt)
+			{
+				PC->OpenSettings();
+				// (-EFPMenuTab=n: that tab, 0 Game Play .. 3 Graphic)
+				int32 MenuTab = 0;
+				if (FParse::Value(FCommandLine::Get(), TEXT("EFPMenuTab="), MenuTab) && PC->GetSettings()) PC->GetSettings()->ShowTab(MenuTab);
+				MenuStep = 1;
+			}
 			else if (MenuStep == 1 && Real >= MenuAt + 1.0) { FScreenshotRequest::RequestScreenshot(FPaths::ScreenShotDir() / TEXT("EFPMenu.png"), true, false); MenuStep = 2; }
 			else if (MenuStep == 2 && Real >= MenuAt + 2.0) { FGenericPlatformMisc::RequestExit(false); MenuStep = 3; }
 		}
 	}
 #endif
-	// Esc menu open (a widget over the HUD): only a dark backdrop under it.
-	if (const AEFPPlayerController* PC = Cast<AEFPPlayerController>(GetOwningPlayerController()); PC && PC->IsMenuOpen())
-	{
-		Panel(EAnchor::TopLeft, 0.f, 0.f, Canvas->ClipX / Scale, Canvas->ClipY / Scale, Orange, 0.92f);
-		// The one setting the pack's menu has no row for (2026-11-26): the screen shake, H.
-		Prompt(FString::Printf(TEXT("[H] Screen shake: %s"), AEFPGameMode::ShakeLevelName(M->GetShakeLevel())),
-			EAnchor::Bottom, 0.f, 64.f, 28.f, White, EAlign::Center); // (in the strip the menu leaves, AEFPPlayerController::ToggleMenu)
-		return;
-	}
+	// Esc menu open: the settings screen (UEFPSettingsWidget) dims the game itself and has the screen shake row - the HUD
+	// steps aside (2026-12-03; it drew a backdrop and the [H] line under the old pack menu).
+	if (const AEFPPlayerController* PC = Cast<AEFPPlayerController>(GetOwningPlayerController()); PC && PC->IsMenuOpen()) return;
 
 	// (the dev test level's F1 / F2 menus go over whatever the phase draws)
 	ON_SCOPE_EXIT { if (M->IsDevMenuOpen()) DrawDevMenu(*M); };
@@ -665,8 +667,9 @@ void AEFPHUD::DrawLaunch(const AEFPGameMode& M)
 			Under = S;
 	}
 	const FEFPTuning& T = FEFPTuning::Get();
-	// (the dev test level, the user 2026-11-27, for filming: a bigger Space)
-	const float SpacePx = M.IsDevLevel() ? 38.f : 26.f;
+	// (the dev test level, the user 2026-11-27, for filming: a bigger Space; 2026-12-03 the user: "버튼 크기도 조금만
+	// 더 키울 것" - 26 -> 31, 38 -> 44)
+	const float SpacePx = M.IsDevLevel() ? 44.f : 31.f;
 	const FString Line = TEXT("[Space] Launch");
 	// Gathering with the LGUI arc (EFPHud3D) over the trooper: only the Space keycap under him.
 	const bool bArc = !bScout && GaugeUI.IsValid();
@@ -681,9 +684,11 @@ void AEFPHUD::DrawLaunch(const AEFPGameMode& M)
 	}
 	if (bArc)
 	{
-		// The Space keycap pulsing (the gauge itself is the arc in the world).
+		// The Space keycap pulsing (the gauge itself is the arc in the world), about its own middle (2026-12-03 the user:
+		// "space 버튼 중앙 기준으로 커지게" - it grew from its left edge).
 		const float Pulse = 1.f + 0.08f * FMath::Sin((float)GetWorld()->GetRealTimeSeconds() * 12.f);
-		KeyCap(TEXT("Space"), FVector2D(X, MidY), SpacePx * Pulse, 1.f);
+		const float PulsedW = KeyCap(TEXT("Space"), FVector2D::ZeroVector, SpacePx * Pulse, 1.f, false);
+		KeyCap(TEXT("Space"), FVector2D(X + RowW * 0.5f - PulsedW * 0.5f, MidY), SpacePx * Pulse, 1.f);
 		return;
 	}
 	// Gathering power: the timing bar swinging, as in the reference clip (grey to 0.7, yellow to 0.9, green to the
@@ -1275,8 +1280,29 @@ void AEFPHUD::DrawSelect(const AEFPGameMode& M)
 	if (!Row || !PC) return;
 	const FEFPTuning& T = FEFPTuning::Get();
 	const bool bShown = M.IsCharacterShown() && Row->GetPicked() != INDEX_NONE;
-	Text(TEXT("SELECT CHARACTER"), EAnchor::Top, 0.f, 42.f, 54.f, White, EAlign::Center);
-	EdgeLine(EAnchor::Top, 0.f, 118.f, 460.f, Orange);
+	// 2026-12-03 the user: "고를 때 나오는 UI 또한 우리 좀 더 세련된 디자인 있잖아 기존에 들고 있는거 적극적으로 활용해" -
+	// the title menu's and the clear / upgrade panels' look (film bars, the orange marker and glowing line, the navy
+	// circuit panel of MenuBuilderCarousel, the icon pack's keycaps, the display face) instead of flat boxes.
+	const float RefW = Canvas->ClipX / Scale, RefH = Canvas->ClipY / Scale;
+	const float Bar = RefH * 0.06f;
+	Box(EAnchor::TopLeft, 0.f, 0.f, RefW, Bar, FLinearColor(0.f, 0.f, 0.f, 0.85f));
+	Box(EAnchor::TopLeft, 0.f, RefH - Bar, RefW, Bar, FLinearColor(0.f, 0.f, 0.f, 0.85f));
+	{
+		// the heading as the title menu's picked line: a short orange bar before it, the glowing line under it
+		const float HL = 80.f, HY = Bar + 34.f;
+		const FVector2D HS = Measure(TEXT("SELECT CHARACTER"), 40.f, true) / Scale;
+		Box(EAnchor::TopLeft, HL - 30.f, HY + HS.Y * 0.5f - 20.f, 8.f, 40.f, Orange);
+		Text(TEXT("SELECT CHARACTER"), EAnchor::TopLeft, HL, HY, 40.f, White, EAlign::Left, true, true);
+		EdgeLine(EAnchor::TopLeft, HL + HS.X * 0.5f, HY + HS.Y + 4.f, HS.X + 80.f, Orange);
+		// which of how many, with the keys that step along the row
+		const FString Count = FString::Printf(TEXT("%d / %d"), FMath::Max(Row->GetPicked() + 1, 0), Row->Num());
+		const float CY = HY + HS.Y + 34.f;
+		const FVector2D KA = At(EAnchor::TopLeft, HL, CY + 14.f);
+		const float AW = KeyCap(TEXT("A"), KA, 24.f, 0.9f);
+		Text(Row->GetPicked() == INDEX_NONE ? FString(TEXT("-")) : Count, EAnchor::TopLeft, HL + AW / Scale + 14.f, CY, 24.f, Grey, EAlign::Left, true, true);
+		const float CW = Measure(Row->GetPicked() == INDEX_NONE ? FString(TEXT("-")) : Count, 24.f, true).X / Scale;
+		KeyCap(TEXT("D"), At(EAnchor::TopLeft, HL + AW / Scale + 28.f + CW, CY + 14.f), 24.f, 0.9f);
+	}
 
 	// Each body's box on screen is its click target. The wide shot (nobody picked) writes each name on the floor before
 	// her seat; the close shot writes the picked one's big under her, swelling a moment as it changes.
@@ -1305,19 +1331,67 @@ void AEFPHUD::DrawSelect(const AEFPGameMode& M)
 		if (bShown) continue;
 		FVector2D Feet;
 		if (!PC->ProjectWorldLocationToScreen(Row->GetFeet(I), Feet, true)) continue;
-		const FString Line = FString::Printf(TEXT("[%d] %s"), I + 1, EFPAssets::Character(EFPAssets::SelectableCharacter(I)).Name);
-		// (the floor before the bench runs off the bottom of the wide shot: the name stays on screen under her)
-		const float NameY = FMath::Min((float)Feet.Y + 6.f * Scale, Canvas->ClipY - 76.f * Scale);
-		PromptAt(FVector2D(Feet.X - PromptWidth(Line, 34.f) * 0.5f, NameY), Line, 34.f, White, true);
+		// A nameplate under her: the navy panel, her number's keycap, the name in the display face, a glowing line
+		// (the floor before the bench runs off the bottom of the wide shot: it stays on screen under her)
+		const FString Name = EFPAssets::Character(EFPAssets::SelectableCharacter(I)).Name;
+		// (as wide as the name needs, with room either side: GRANDMA filled the old fixed 250 to its edge - the user,
+		// 2026-12-03: "할머니 버튼이 되게 널널하지 못하거든")
+		const float PH = 62.f, Pad = 30.f, Gap = 16.f;
+		const float KW = KeyCap(FString::FromInt(I + 1), FVector2D::ZeroVector, 30.f, 1.f, false) / Scale;
+		const FVector2D NS = Measure(Name, 30.f, true) / Scale;
+		const float PW = FMath::Max(250.f, Pad + KW + Gap + NS.X + Pad);
+		const float PX = Feet.X / Scale - PW * 0.5f;
+		const float PY = FMath::Min((float)Feet.Y / Scale + 6.f, RefH - Bar - PH - 18.f);
+		Panel(EAnchor::TopLeft, PX, PY, PW, PH, Orange, 0.88f);
+		// (the keycap and the name centred together in the plate)
+		const float CX = PX + (PW - (KW + Gap + NS.X)) * 0.5f;
+		KeyCap(FString::FromInt(I + 1), At(EAnchor::TopLeft, CX, PY + PH * 0.5f), 30.f, 1.f);
+		Text(Name, EAnchor::TopLeft, CX + KW + Gap, PY + (PH - NS.Y) * 0.5f, 30.f, White, EAlign::Left, true, true);
 	}
 	if (!bShown) return;
-	const FString Name = EFPAssets::Character(M.GetCharacter()).Name;
-	const float Px = 58.f * Pop;
-	const FVector2D NS = Measure(Name, Px) / Scale;
-	Text(Name, EAnchor::Center, 0.f, 330.f - NS.Y * 0.5f, Px, Orange, EAlign::Center);
-	EdgeLine(EAnchor::Center, 0.f, 372.f, 300.f, Orange);
-	Button(TEXT("[S] Back"), EAnchor::Center, -370.f, 392.f, 200.f, 72.f, Grey, TEXT("SelectBack"));
-	Button(TEXT("[Space] Start"), EAnchor::Center, -150.f, 392.f, 300.f, 72.f, Orange, TEXT("SelectGo"));
+
+	// The picked one: a panel on the right as the upgrade screen's - her name, her weapon, her ability, the two buttons.
+	const int32 Char = M.GetCharacter();
+	const EFPAssets::FCharacterDef& Def = EFPAssets::Character(Char);
+	const EEFPWeapon Weapon = Def.bKatana ? EEFPWeapon::Katana : EEFPWeapon::Kick;
+	const FLinearColor WeaponC = Def.bKatana ? Sky : Orange;
+	// (her ability is not shown here for now - the user, 2026-12-03: "능력 일단 보여주지 말아 제외해"; put
+	// EFPGrowth::AbilityOf(Def.Id) back to show its row again)
+	const EEFPAbility Ability = EEFPAbility::None;
+	const float W = 440.f, H = Ability != EEFPAbility::None ? 470.f : 390.f;
+	const float PL = RefW - 60.f - W, PT = FMath::Max(Bar + 30.f, (RefH - H) * 0.5f);
+	const float In = 28.f, Right = PL + W - In;
+	Panel(EAnchor::TopLeft, PL, PT, W, H, Orange, 0.9f);
+	float Y = PT + 22.f;
+	Text(TEXT("CHARACTER"), EAnchor::TopLeft, PL + In, Y, 24.f, Grey, EAlign::Left, true, true);
+	Text(FString::Printf(TEXT("%d / %d"), Row->GetPicked() + 1, Row->Num()), EAnchor::TopLeft, Right, Y, 24.f, Grey, EAlign::Right, true, true);
+	Y += 38.f;
+	const float Px = 60.f * Pop;
+	Text(Def.Name, EAnchor::TopLeft, PL + In, Y, Px, Orange, EAlign::Left, true, true);
+	Y += 82.f;
+	EdgeLine(EAnchor::TopLeft, PL + W * 0.5f, Y, W - 40.f, Orange);
+	Y += 22.f;
+	// her weapon: its glyph and name on a band of its colour
+	Box(EAnchor::TopLeft, PL + 16.f, Y - 6.f, W - 32.f, 62.f, FLinearColor(WeaponC.R, WeaponC.G, WeaponC.B, 0.18f));
+	WeaponGlyph(Weapon, At(EAnchor::TopLeft, PL + In + 22.f, Y + 25.f), 40.f * Scale, WeaponC);
+	Text(TEXT("WEAPON"), EAnchor::TopLeft, Right, Y + 12.f, 20.f, Grey, EAlign::Right, true, true);
+	Text(EFPGrowth::WeaponName(Weapon), EAnchor::TopLeft, PL + In + 56.f, Y + 6.f, 32.f, WeaponC);
+	Y += 74.f;
+	if (Ability != EEFPAbility::None)
+	{
+		// her ability, behind its key
+		Box(EAnchor::TopLeft, PL + 16.f, Y - 6.f, W - 32.f, 62.f, FLinearColor(1.f, 1.f, 1.f, 0.06f));
+		const float EW = KeyCap(TEXT("E"), At(EAnchor::TopLeft, PL + In + 4.f, Y + 25.f), 30.f, 1.f);
+		Text(TEXT("ABILITY"), EAnchor::TopLeft, Right, Y + 12.f, 20.f, Grey, EAlign::Right, true, true);
+		Text(EFPGrowth::AbilityName(Ability), EAnchor::TopLeft, PL + In + 4.f + EW / Scale + 16.f, Y + 6.f, 32.f, White);
+		Y += 74.f;
+	}
+	EdgeLine(EAnchor::TopLeft, PL + W * 0.5f, Y + 4.f, W - 40.f, FLinearColor(1.f, 1.f, 1.f, 0.25f));
+	// the buttons: back (the wide shot again) and start
+	const float BH = 70.f, BW = (W - In * 2.f - 16.f) * 0.5f;
+	Button(TEXT("[S] Back"), EAnchor::TopLeft, PL + In, PT + H - 22.f - BH, BW * 0.8f, BH, Grey, TEXT("SelectBack"));
+	Button(TEXT("[Space] Start"), EAnchor::TopLeft, PL + In + BW * 0.8f + 16.f, PT + H - 22.f - BH, W - In * 2.f - BW * 0.8f - 16.f, BH, Orange,
+		TEXT("SelectGo"));
 }
 
 // ----- Reading the structure: the map, the summary, the edge arrows -----

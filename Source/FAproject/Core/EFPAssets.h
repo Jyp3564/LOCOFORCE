@@ -35,7 +35,7 @@ namespace EFPAssets
 	struct FCharacterDef
 	{
 		const TCHAR* Id;   // saved, and -EFPCharacter=<Id>
-		const TCHAR* Name; // on the select screen
+		const TCHAR* Name; // on the select screen (English, the user 2026-12-03: RyuPerf shows as Lina)
 		const TCHAR* Mesh; // the skeletal mesh's object path
 		const TCHAR* Anims; // the clips' folder under /Game/EFP/Anims
 		/** Where the kicking foot is in the held kick pose (mesh space, cm); zero: EFPTuning KickPoseFoot (the

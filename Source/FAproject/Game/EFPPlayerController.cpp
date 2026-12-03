@@ -4,6 +4,8 @@
 #include "Player/EFPPlayer.h"
 #include "Components/InputComponent.h"
 #include "Blueprint/UserWidget.h"
+#include "Game/EFPSettingsWidget.h"
+#include "Game/EFPRecords.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/GameUserSettings.h"
@@ -37,6 +39,13 @@ AEFPPlayerController::AEFPPlayerController()
 void AEFPPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	// the settings screen's saved mouse speed and volume (2026-12-03)
+	if (IsLocalController() && !GIsAutomationTesting)
+		if (const UEFPRecords* R = UEFPRecords::Load())
+		{
+			UEFPRecords::LiveMouseSensitivity() = FMath::Clamp(R->MouseSensitivity, 0.25f, 3.f);
+			UEFPRecords::ApplyMasterVolume(R->MasterVolume);
+		}
 	bCursorFree = false;
 	bShowMouseCursor = false;
 	SetInputMode(GameInputMode());
@@ -138,7 +147,7 @@ void AEFPPlayerController::PlayerTick(float DeltaTime)
 	if (AEFPGameMode* GM = Mode(this); GM && GM->GetFlowState() == EEFPFlowState::Summary) GM->TurnTrain(X, DeltaTime);
 	float DX = 0.f, DY = 0.f;
 	GetInputMouseDelta(DX, DY);
-	if (!bCursorFree) P->AddLook(DX, DY);
+	if (!bCursorFree) P->AddLook(DX * UEFPRecords::LiveMouseSensitivity(), DY * UEFPRecords::LiveMouseSensitivity());
 }
 
 void AEFPPlayerController::ApplyCursor(bool bFree)
@@ -332,33 +341,36 @@ void AEFPPlayerController::ToggleMenu()
 	}
 	if (SettingsMenu)
 	{
-		SettingsMenu->RemoveFromParent();
-		SettingsMenu = nullptr;
-		SetPause(false);
-		const AEFPGameMode* M = Mode(this);
-		const bool bFree = M && (M->GetFlowState() == EEFPFlowState::Result || M->GetFlowState() == EEFPFlowState::Title
-			|| M->GetFlowState() == EEFPFlowState::Select || M->GetFlowState() == EEFPFlowState::Upgrade);
-		bCursorFree = !bFree; // so ApplyCursor sets the input mode again
-		ApplyCursor(bFree);
+		// (Close puts back what was not applied, then calls CloseSettingsDone)
+		SettingsMenu->Close();
 		return;
 	}
-	UClass* MenuClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/MENU_GRAPHICS/Widgets/WBP_MenuSettings.WBP_MenuSettings_C"));
-	if (!MenuClass || !IsLocalController()) return;
-	// The widget applies the saved window mode and resolution as it is built; make those what the window is now, so
-	// opening the menu changes nothing until a button is pressed (a -windowed run would otherwise jump to fullscreen).
+	if (!IsLocalController()) return;
+	// The rows show the window as it is now (a -windowed run is not fullscreen, whatever was saved).
 	if (UGameUserSettings* GUS = GEngine ? GEngine->GetGameUserSettings() : nullptr)
 		if (GEngine->GameViewport && GEngine->GameViewport->GetWindow().IsValid() && GEngine->GameViewport->Viewport)
 		{
 			GUS->SetFullscreenMode(GEngine->GameViewport->GetWindow()->GetWindowMode());
 			GUS->SetScreenResolution(GEngine->GameViewport->Viewport->GetSizeXY());
 		}
-	SettingsMenu = CreateWidget<UUserWidget>(this, MenuClass);
+	// 2026-12-03: our own screen laid out as Post's (UEFPSettingsWidget), in place of SIMPLE GRAPHICS MENU's
+	SettingsMenu = CreateWidget<UEFPSettingsWidget>(this, UEFPSettingsWidget::StaticClass());
 	if (!SettingsMenu) return;
-	// The pack's menu fills the whole screen (frame shot 2026-11-26): drawn a little smaller, from the top, so the strip
-	// left under it shows the HUD's own line - the one setting the pack has no row for (the screen shake, H).
-	SettingsMenu->SetRenderTransformPivot(FVector2D(0.5f, 0.f));
-	SettingsMenu->SetRenderScale(FVector2D(0.92f, 0.92f));
+	const AEFPGameMode* M = Mode(this);
+	SettingsMenu->bInGame = !(M && (M->GetFlowState() == EEFPFlowState::Title));
+	SettingsMenu->OnClosed = [this]() { CloseSettingsDone(); };
 	SettingsMenu->AddToViewport(100);
 	SetPause(true);
 	ApplyCursor(true);
+}
+
+void AEFPPlayerController::CloseSettingsDone()
+{
+	SettingsMenu = nullptr;
+	SetPause(false);
+	const AEFPGameMode* M = Mode(this);
+	const bool bFree = M && (M->GetFlowState() == EEFPFlowState::Result || M->GetFlowState() == EEFPFlowState::Title
+		|| M->GetFlowState() == EEFPFlowState::Select || M->GetFlowState() == EEFPFlowState::Upgrade);
+	bCursorFree = !bFree; // so ApplyCursor sets the input mode again
+	ApplyCursor(bFree);
 }

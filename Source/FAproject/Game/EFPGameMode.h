@@ -237,6 +237,8 @@ public:
 	/** 2 full, 1 half, 0 off. */
 	int32 GetShakeLevel() const { return ShakeLevel; }
 	static const TCHAR* ShakeLevelName(int32 Level);
+	/** The settings screen (2026-12-03): sets it (no popup); bSave keeps it for next time. */
+	void SetShakeLevel(int32 Level, bool bSave);
 
 	/** The minimap's and the summary's view of what is left (worked out when scouting or the summary begins). */
 	static constexpr int32 ExposureSectors = 24;
@@ -289,6 +291,15 @@ protected:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	/** The island stages' sea (2026-12-03, the user's recording for stage 1): SW_SeaWaves, 2D, looped, faded in once a
+	 *  region-1 stage is up and out on the title and the character select. */
+	UPROPERTY()
+	TObjectPtr<class UAudioComponent> Sea;
+	float SeaLevel = 0.f;
+	void UpdateSea(float Dt);
+public:
+	float GetSeaLevel() const { return SeaLevel; }
+private:
 	bool bDevLevel = false;
 	EDevMenu DevMenu = EDevMenu::None;
 	int32 DevStagePick = 0;
@@ -313,6 +324,8 @@ private:
 	void StartDeckTurn();
 	/** Real time the deck began turning (-1: not yet). */
 	double DeckTurnStart = -1.0;
+	/** The deck has locked in place this turn (its knock played). */
+	bool bDeckTurnLocked = false;
 	UPROPERTY(Transient)
 	TObjectPtr<class AEFPCharacterSelect> CharacterSelect;
 	int32 CharacterIndex = 0;

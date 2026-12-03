@@ -158,4 +158,12 @@ private:
 	float OrbitScale = 1.f;
 	float OrbitEaseRate = 0.f; // per s; 0 = no easing in progress
 	double Distance = 0.0;
+	/** Its running sound while it goes round (2026-12-03, the user: the train heard while it moves): SW_TrainRunning, 3D at
+	 *  the locomotive, eased out as it stops to hover and silent while scripted (the title has its own). */
+	UPROPERTY(VisibleAnywhere, Category = "EFP")
+	TObjectPtr<class UAudioComponent> Running;
+	float RunningLevel = 0.f;
+	void UpdateRunningSound(float Dt);
+public:
+	float GetRunningSoundLevel() const { return RunningLevel; }
 };

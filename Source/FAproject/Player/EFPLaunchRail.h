@@ -64,6 +64,14 @@ public:
 	FVector GetAimStart() const;
 	FVector GetAimForward() const;
 
+	/**
+	 * The deck turning (2026-12-03, the user: "점프대가 회전할 때 중장비가 회전하는 소리"): a heavy turntable motor
+	 * (SW_DeckTurn, Tools/Audio/make_deck_turn.py) while it goes round, Level 0..1 = how fast it goes now (0: off,
+	 * faded out); TurnClunk is the knock of it setting off (bStop false) or locking in place (true).
+	 */
+	void SetTurnMotor(float Level);
+	void TurnClunk(bool bStop);
+
 	/** Builds the ride line off the rail top. Call after placing (collision must be up to date). */
 	FEFPRampPath BuildRidePath() const;
 
@@ -113,6 +121,12 @@ private:
 	TArray<FLampPair> LampPairs;
 	TWeakObjectPtr<class UInstancedStaticMeshComponent> DarkLamps;
 	float TurnNow = 1.f;
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> TurnMotor;
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundBase> TurnStartSound;
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundBase> TurnStopSound;
 	/** The train's transform under the deck (its attach parent, else the train pose it was last placed on). */
 	FTransform TrainXf() const;
 	FTransform PlacedTrain = FTransform::Identity;

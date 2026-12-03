@@ -132,6 +132,10 @@ AEFPPlayer::AEFPPlayer()
 	FlightWind->bAutoActivate = false;
 	FlightWind->bIsUISound = false;
 	FlightWind->bAllowSpatialization = false;
+	GaugeHum = CreateDefaultSubobject<UAudioComponent>(TEXT("GaugeHum"));
+	GaugeHum->SetupAttachment(Root);
+	GaugeHum->bAutoActivate = false;
+	GaugeHum->bAllowSpatialization = false;
 }
 
 namespace
@@ -202,6 +206,7 @@ void AEFPPlayer::SetCharacter(int32 Index)
 	Index = FMath::Clamp(Index, 0, EFPAssets::NumCharacters() - 1);
 	USkeletalMesh* Mesh = EFPAssets::CharacterMesh(Index);
 	if (!Mesh || (Index == CharacterIndex && Model->GetSkeletalMeshAsset() == Mesh)) return;
+	StopRagdoll();
 	CharacterIndex = Index;
 	// Another skeleton: the engine makes the anim instance anew, so every clip is that character's own (its folder
 	// under /Game/EFP/Anims), loaded again on the next frame; the sword goes into the new hand (its KatanaGrip).
@@ -362,6 +367,7 @@ void AEFPPlayer::RideAlong()
 
 void AEFPPlayer::ResetToStart()
 {
+	StopRagdoll();
 	Kick->Cancel();
 	Katana->Cancel();
 	bSlashRequested = false;
@@ -519,6 +525,9 @@ void AEFPPlayer::Tick(float DeltaSeconds)
 	case EEFPPlayerState::Gliding:
 		if (bAttackRequested)
 		{
+			// the cue going into the attack (FEFPTuning::AttackCueSound; 2026-12-03 the user's list)
+			if (USoundBase* Cue = EFPSound::AttackCue())
+				UGameplayStatics::PlaySound2D(this, Cue, FEFPTuning::Get().AttackCueVolume, FEFPTuning::Get().AttackCuePitch);
 			if (Weapon == EEFPWeapon::Katana) StartCharge();
 			else StartKick();
 		}
@@ -534,7 +543,8 @@ void AEFPPlayer::Tick(float DeltaSeconds)
 		SlashStep(Dt);
 		break;
 	case EEFPPlayerState::Done:
-		AfterFallStep(Dt);
+		if (bRagdoll) RagdollStep(Dt);
+		else AfterFallStep(Dt);
 		break;
 	default:
 		break;
@@ -542,6 +552,7 @@ void AEFPPlayer::Tick(float DeltaSeconds)
 
 	UpdateModel(DeltaSeconds);
 	UpdateFlightWind(DeltaSeconds);
+	UpdateGaugeHum(DeltaSeconds);
 	UpdateSpeedShock(DeltaSeconds);
 	UpdateFlightVapor(DeltaSeconds);
 	if (bDriveCamera) UpdateCamera(DeltaSeconds);
@@ -682,7 +693,68 @@ void AEFPPlayer::Contact(UPrimitiveComponent* Comp, const FVector& Dir)
 	if (AEFPDamageableBody* Body = Comp ? Cast<AEFPDamageableBody>(Comp->GetOwner()) : nullptr)
 		Body->ApplyDamage(GetKickPower() * FEFPTuning::Get().NoKickImpactPowerRatio, Dir);
 	if (UEFPTimeSubsystem* Time = UEFPTimeSubsystem::Get(this)) Time->Shake(0.5f);
+	const float Speed = FMath::Sqrt(ForwardSpeed * ForwardSpeed + VerticalSpeed * VerticalSpeed);
 	EndAttempt(EEFPAttemptEnd::Collided);
+	// Flown into it without attacking (the user, 2026-12-03): she goes limp
+	StartRagdoll(Dir, Speed);
+}
+
+void AEFPPlayer::StartRagdoll(const FVector& Dir, float SpeedMS)
+{
+	if (bRagdoll || !Model || !Model->GetPhysicsAsset()) return;
+	const FEFPTuning& T = FEFPTuning::Get();
+	bRagdoll = true;
+	RagdollStill = 0.f;
+	bLanded = false;
+	Model->SetCollisionObjectType(ECC_PhysicsBody);
+	Model->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Model->SetCollisionResponseToChannel(EFPCollision::Ground, ECR_Block);
+	Model->SetCollisionResponseToChannel(EFPCollision::Block, ECR_Block);
+	Model->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+	Model->SetAllBodiesSimulatePhysics(true);
+	Model->SetSimulatePhysics(true); // (detaches it from the root: AttachToComponent again in StopRagdoll)
+	Model->SetAllMassScale(T.RagdollMassScale);
+	Model->bBlendPhysics = true;
+	// Thrown back off what it hit, a little up, tumbling
+	const FVector Back = -Dir.GetSafeNormal();
+	const FVector V = (Back * FMath::Min(SpeedMS * T.RagdollBounce, T.RagdollMaxBack) + Up * T.RagdollPop) * EFP::M;
+	Model->SetAllPhysicsLinearVelocity(V);
+	const FVector Axis = FVector::CrossProduct(Dir, Up).GetSafeNormal();
+	Model->SetAllPhysicsAngularVelocityInRadians(Axis * T.RagdollSpin);
+	Model->WakeAllRigidBodies();
+}
+
+void AEFPPlayer::StopRagdoll()
+{
+	if (!bRagdoll) return;
+	bRagdoll = false;
+	Model->SetSimulatePhysics(false);
+	Model->SetAllBodiesSimulatePhysics(false);
+	Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Model->bBlendPhysics = false;
+	Model->AttachToComponent(Root, FAttachmentTransformRules::KeepWorldTransform);
+	Model->SetUsingAbsoluteLocation(true);
+	Model->SetUsingAbsoluteRotation(true);
+}
+
+void AEFPPlayer::RagdollStep(float Dt)
+{
+	// The actor (and so the camera and the rest that read Feet) follows the limp body's pelvis; still for a moment, or
+	// into the sea, it has landed.
+	const FEFPTuning& T = FEFPTuning::Get();
+	const FName Pelvis = Model->DoesSocketExist(TEXT("pelvis")) ? FName(TEXT("pelvis")) : NAME_None;
+	const FVector At = Pelvis.IsNone() ? Model->Bounds.Origin : Model->GetSocketLocation(Pelvis);
+	Feet = At - Up * (T.BodyCenterHeight * EFP::M);
+	SetActorLocation(Feet);
+	const float Speed = (Pelvis.IsNone() ? Model->GetPhysicsLinearVelocity() : Model->GetPhysicsLinearVelocity(Pelvis)).Size() / EFP::M;
+	RagdollStill = Speed < T.RagdollRestSpeed ? RagdollStill + Dt : 0.f;
+	if (!bLanded && (RagdollStill > 0.4f || At.Z < T.OutOfBoundsMinY * EFP::M))
+	{
+		bLanded = true;
+		EFPSound::Play(this, EEFPSfx::Land, 0.7f, 0.8f);
+	}
+	// (gone under the sea: held there rather than falling for ever)
+	if (At.Z < (T.OutOfBoundsMinY - 20.f) * EFP::M && Model->IsSimulatingPhysics()) Model->SetAllBodiesSimulatePhysics(false);
 }
 
 void AEFPPlayer::StartKick()
@@ -1516,7 +1588,7 @@ void AEFPPlayer::UpdateSpeedShock(float Dt)
 			SpawnRing(At, Dir, T.SpeedShockBreakScale * Size, true);
 			SpeedShockRings++;
 		}
-		if (GetWorld()->GetTimeSeconds() - LastBoomSoundTime > 0.2) EFPSound::Play(this, EEFPSfx::SpeedBreak, T.SpeedBreakVolume);
+		// (no sound with the sonic boom's rings any more, the user 2026-12-03: the flight's wind carries the speed)
 		return;
 	}
 	SpeedShockTravel += Step.Size();
@@ -1526,7 +1598,6 @@ void AEFPPlayer::UpdateSpeedShock(float Dt)
 		SpeedShockTravel = FMath::Fmod(SpeedShockTravel, Spacing);
 		SpawnRing(At, Dir, T.SpeedShockScale * Size, false);
 		SpeedShockRings++;
-		EFPSound::Play(this, EEFPSfx::SpeedRing, T.SpeedRingVolume, FMath::FRandRange(0.92f, 1.08f));
 	}
 }
 
@@ -1790,10 +1861,13 @@ void AEFPPlayer::UpdateFlightWind(float Dt)
 {
 	// In the air (gliding, diving, attacking): a wind loop, louder and higher the faster the trooper goes - dropping
 	// from that height it roars. Off the rest of the time.
-	const bool bAir = State == EEFPPlayerState::Gliding || State == EEFPPlayerState::Kicking
+	// (2026-12-03, the user: a skydiving roar like a battle-royale drop, from the burst off the rail on - SW_FlightWind)
+	const FEFPTuning& T = FEFPTuning::Get();
+	const bool bAir = State == EEFPPlayerState::Burst || State == EEFPPlayerState::Gliding || State == EEFPPlayerState::Kicking
 		|| State == EEFPPlayerState::Charging || State == EEFPPlayerState::Slashing
 		|| (State == EEFPPlayerState::Done && !bLanded);
 	float Speed = FMath::Sqrt(ForwardSpeed * ForwardSpeed + VerticalSpeed * VerticalSpeed);
+	if (State == EEFPPlayerState::Burst) Speed = FMath::Max(Speed, 30.f);
 	if (State == EEFPPlayerState::Kicking || State == EEFPPlayerState::Charging) Speed = FMath::Max(Speed, 50.f);
 	if (State == EEFPPlayerState::Done) Speed = AfterFallSpeed;
 	WindLevel = FMath::FInterpTo(WindLevel, bAir ? FMath::Clamp((Speed - 10.f) / 40.f, 0.2f, 1.f) : 0.f, Dt, 4.f);
@@ -1801,14 +1875,52 @@ void AEFPPlayer::UpdateFlightWind(float Dt)
 	if (WindLevel > 0.02f)
 	{
 		if (!FlightWind->IsPlaying()) FlightWind->Play();
-		FlightWind->SetVolumeMultiplier(WindLevel * 1.2f);
-		FlightWind->SetPitchMultiplier(FMath::Lerp(0.8f, 1.35f, WindLevel));
+		FlightWind->SetVolumeMultiplier(WindLevel * T.FlightWindVolume);
+		FlightWind->SetPitchMultiplier(FMath::Lerp(T.FlightWindPitch[0], T.FlightWindPitch[1], WindLevel));
 	}
 	else if (FlightWind->IsPlaying()) FlightWind->Stop();
 	// Tipping into a dive (W): a whoosh as the air tears
 	const bool bDiving = State == EEFPPlayerState::Gliding && SteerInput.Y > 0.5f;
 	// (no whoosh on tipping into the dive any more: the user, 2026-11-28)
 	bWasDiving = bDiving;
+}
+
+void AEFPPlayer::UpdateGaugeHum(float Dt)
+{
+	// The gauge swinging between the first and second Space (2026-12-03, the user: a sound that goes with it rising and
+	// falling): a charged tone, its pitch riding the gauge, faded in quickly and cut short at the judgement.
+	const FEFPTuning& T = FEFPTuning::Get();
+	// 2026-12-03 the user: that tone removed, a weloveindies.com sound in its place (FEFPTuning::GaugeChargeSound;
+	// none: silent), looped with the pitch riding the gauge or played once as the swing starts (bGaugeChargeLoops).
+	const bool bOn = State == EEFPPlayerState::Ready && bGaugeActive && !bGaugeJudged;
+	const bool bStarted = bOn && GaugeHumLevel <= 0.f;
+	GaugeHumLevel = bOn ? FMath::FInterpTo(GaugeHumLevel, 1.f, Dt, 12.f) : FMath::FInterpTo(GaugeHumLevel, 0.f, Dt, 25.f);
+	if (!bOn && GaugeHumLevel <= 0.01f) GaugeHumLevel = 0.f;
+	if (!GaugeHum->Sound) GaugeHum->SetSound(EFPSound::GaugeCharge());
+	if (!GaugeHum->Sound) return;
+	if (!T.bGaugeChargeLoops)
+	{
+		// once, from the start of the swing; cut at the judgement like the loop
+		if (bStarted)
+		{
+			GaugeHum->SetVolumeMultiplier(T.GaugeHumVolume);
+			GaugeHum->SetPitchMultiplier(1.f);
+			GaugeHum->Play();
+		}
+		if (GaugeHumLevel <= 0.f && GaugeHum->IsPlaying()) GaugeHum->Stop();
+		return;
+	}
+	if (GaugeHumLevel > 0.01f)
+	{
+		if (!GaugeHum->IsPlaying()) GaugeHum->Play();
+		GaugeHum->SetVolumeMultiplier(GaugeHumLevel * T.GaugeHumVolume);
+		GaugeHum->SetPitchMultiplier(FMath::Lerp(T.GaugeHumPitch[0], T.GaugeHumPitch[1], FMath::Clamp(GaugeValue, 0.f, 1.f)));
+	}
+	else
+	{
+		GaugeHumLevel = 0.f;
+		if (GaugeHum->IsPlaying()) GaugeHum->Stop();
+	}
 }
 
 void AEFPPlayer::EndPlay(const EEndPlayReason::Type Reason)
@@ -2043,6 +2155,8 @@ void AEFPPlayer::UpdateModel(float Dt)
 	}
 	case EEFPPlayerState::Done:
 	{
+		// Limp after flying into something (StartRagdoll): physics has the body, nothing here moves it.
+		if (bRagdoll) return;
 		// Where it ended: knocked back by a wall or the kick spent, it drops (falling), lands (the landing recovery)
 		// and stands. The body turns upright out of the attack pose on the way down.
 		// The katana's last swing plays out first: a charge that ran into what it can't cut (the ground, the sea) lands in

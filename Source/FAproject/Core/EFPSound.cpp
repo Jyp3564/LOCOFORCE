@@ -19,6 +19,17 @@ namespace
 	};
 	FTakes GTakes[(int32)EEFPSfx::Num];
 	USoundBase* GWind = nullptr;
+	USoundBase* GGauge = nullptr;
+	USoundBase* GAttackCue = nullptr;
+	USoundBase* GTrain = nullptr;
+	USoundBase* GSea = nullptr;
+
+	USoundBase* Keep(const TCHAR* Path)
+	{
+		USoundBase* S = LoadObject<USoundBase>(nullptr, Path);
+		if (S) S->AddToRoot();
+		return S;
+	}
 	bool GLoaded = false;
 
 	void AddNumbered(FTakes& T, const TCHAR* Folder, const TCHAR* Stem, int32 N)
@@ -72,8 +83,13 @@ void EFPSound::Preload()
 	AddOne(Takes(EEFPSfx::KickSub), *(Free + TEXT("Explosion_Large_1-1_Cue.Explosion_Large_1-1_Cue")));
 	AddOne(Takes(EEFPSfx::Whoosh), *(Free + TEXT("Whoosh_1-1_Cue.Whoosh_1-1_Cue")));
 	AddOne(Takes(EEFPSfx::Whoosh), *(Free + TEXT("Whoosh_4-1_Cue.Whoosh_4-1_Cue")));
-	GWind = LoadObject<USoundBase>(nullptr, *(Free + TEXT("Ambient_Wind_Loop_1_Cue.Ambient_Wind_Loop_1_Cue")));
-	if (GWind) GWind->AddToRoot();
+	GWind = Keep(TEXT("/Game/EFP/Audio/SW_FlightWind.SW_FlightWind"));
+	if (!GWind) GWind = Keep(*(Free + TEXT("Ambient_Wind_Loop_1_Cue.Ambient_Wind_Loop_1_Cue")));
+	// (the gauge's own sound and the attack cue: paths in FEFPTuning, empty = none; 2026-12-03 SW_GaugeCharge is out)
+	if (!FEFPTuning::Get().GaugeChargeSound.IsEmpty()) GGauge = Keep(*FEFPTuning::Get().GaugeChargeSound);
+	if (!FEFPTuning::Get().AttackCueSound.IsEmpty()) GAttackCue = Keep(*FEFPTuning::Get().AttackCueSound);
+	GTrain = Keep(TEXT("/Game/EFP/Audio/SW_TrainRunning.SW_TrainRunning"));
+	GSea = Keep(TEXT("/Game/EFP/Audio/SW_SeaWaves.SW_SeaWaves"));
 	AddOne(Takes(EEFPSfx::Slash), *(Slash + TEXT("SharpSlash/SC_Basic_Slash_Cue.SC_Basic_Slash_Cue")));
 	AddOne(Takes(EEFPSfx::Draw), *(Free + TEXT("Draw_Weapon_Metal_1-1_Cue.Draw_Weapon_Metal_1-1_Cue")));
 	AddOne(Takes(EEFPSfx::BreakGlass), *(Free + TEXT("Shield_Metal_Impact_1-3_Cue.Shield_Metal_Impact_1-3_Cue")));
@@ -143,6 +159,30 @@ USoundBase* EFPSound::FlightWind()
 {
 	Preload();
 	return GWind;
+}
+
+USoundBase* EFPSound::GaugeCharge()
+{
+	Preload();
+	return GGauge;
+}
+
+USoundBase* EFPSound::AttackCue()
+{
+	Preload();
+	return GAttackCue;
+}
+
+USoundBase* EFPSound::TrainRunning()
+{
+	Preload();
+	return GTrain;
+}
+
+USoundBase* EFPSound::SeaWaves()
+{
+	Preload();
+	return GSea;
 }
 
 int32 EFPSound::PlayCount(EEFPSfx Sfx)

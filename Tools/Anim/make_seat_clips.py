@@ -2,10 +2,10 @@
 each character sits her own way, and the picked one shows who she is). Keyframed on each character's own skeleton
 from her standing idle's first pose (no retarget source is left), looping:
 
-  Grandma  AS_Sit_Idle  bent a little forward, hands on her lap, nodding off: the head sinks, then jerks back up.
-           AS_Sit_Show  turned a little aside so it shows, the right fist thumping the small of her back at her
-                        right side (six thumps), the left hand braced on the
-                        knee, then she straightens with her head back, and starts again.
+  Grandma  AS_Sit_Idle  (2026-12-03) sitting tall: back against the chair, chin up, knees apart, hands planted on
+                        her knees; a proud "흥" turn of the head once a loop.
+           AS_Sit_Show  (2026-12-03) pretending her back hurts: hunched, the right hand rubbing the small of her back,
+                        the left on her knee, head shaking; she peeks up halfway, then goes back to it.
   RyuPerf  AS_Sit_Idle  sitting back easy, hands on the armrests, head tilting to a tune, one heel tapping.
            AS_Sit_Show  a dance in her seat, 8 beats at 120 bpm: shoulders rolling side to side, the hands pumping
                         in front of her (4 beats), then one hand pointing up and out, the other on her waist,
@@ -29,6 +29,10 @@ SEAT = 44.0      # cushion top over the floor (the presidential coach's yellow a
 ARM = 68.0       # its armrests' tops, ARM_OUT either side of the middle
 ARM_OUT = 29.0
 HIP_OVER = 9.0   # the hip joints over the cushion
+# the collarbone's share of an arm's swing, and its most (degrees): 0.3 / 18 still left Grandma's vest strap apart from
+# the sleeve with the hand behind her; 0.7 / 35 closes it (compared in shots 2026-12-03). "shrug=0.3" on the command line to try others
+SHRUG = next((float(a.split("=")[1]) for a in sys.argv[1:] if a.startswith("shrug=")), 0.7)
+SHRUG_MAX = next((float(a.split("=")[1]) for a in sys.argv[1:] if a.startswith("shrugmax=")), 35.0)
 FPS = 30
 RIGHT = vmul(LEFT, -1.0)
 BACK = vmul(F, -1.0)
@@ -111,7 +115,19 @@ class Sitter:
             pose = set_world_rot(pose, "foot_" + s, q)
         return pose
 
-    def hand(self, pose, s, target, elbow):
+    def hand(self, pose, s, target, elbow, shrug=SHRUG, shrug_max=SHRUG_MAX):
+        """Two-bone IK to the hand target; the collarbone first takes shrug of the arm's swing (at most shrug_max
+        degrees). With the arm swinging alone the shoulder stayed put and the clothes over it (Grandma's vest) opened
+        at the armhole: the arm looked apart from the body (the user, 2026-12-03: "몸통과 팔이 분리된 것 같이")."""
+        cl = "clavicle_" + s
+        if shrug > 0.0 and cl in self.bones:
+            sh = wpos(pose, "upperarm_" + s)
+            q = qbetween(vsub(wpos(pose, "lowerarm_" + s), sh), vsub(target, sh))
+            w = max(-1.0, min(1.0, q[3]))
+            deg = math.degrees(2.0 * math.acos(w))
+            if deg > 0.5:
+                axis = (q[0], q[1], q[2])
+                pose = turn_world(pose, cl, qaxis(axis, min(shrug_max, deg * shrug)))
         return two_bone(pose, "upperarm_" + s, "lowerarm_" + s, "hand_" + s, target, elbow)
 
     def on_lap(self, pose, s, along=0.55, inward=2.0, up=8.0):
@@ -135,49 +151,58 @@ class Sitter:
 def grandma():
     g = Sitter("Grandma")
 
+    # (2026-12-03, the user: "할머니 저 앉아 있는 것도 좀 당당하게 앉아 있도록 하자 그러고 골라지면 허리 아픈 척 하고")
+    # (her hands on the knees, not the armrests: arms spread out to the armrests opened her vest at the armholes - the
+    # user: "몸통과 팔이 분리된 것 같이". Her vest takes the arms only near where they hang.)
     def idle(t, length):
+        # sitting tall and proud: back against the chair, chest out, chin up, knees apart, both hands planted on the
+        # knees, elbows a little out; once a loop the chin goes up a little more and the head turns aside ("흥"), and back
         p = t / length
         breath = wave(t / 3.0)
-        # nodding off: the head sinks over most of the loop, jerks back up near its end, settles
-        sink = ease(p / 0.72) if p < 0.72 else 1.0 - ease((p - 0.72) / 0.08) if p < 0.80 else 0.0
-        pose = g.sit(8.0 + 0.8 * breath + 3.0 * sink)
-        pose = g.legs(pose, spread=5.0, forward=-2.0)
-        pose = lean(pose, g.neck, 5.0 + 9.0 * sink)
-        pose = lean(pose, "head", 4.0 + 11.0 * sink)
-        pose = roll(pose, "head", 5.0 * sink)
+        hmph = smooth(0.45, 0.55, p) * (1.0 - smooth(0.72, 0.85, p))
+        pose = g.sit(-6.0 + 0.6 * breath)
+        pose = lean(pose, g.spine[-1], -4.0 - 0.8 * breath)
+        pose = g.legs(pose, spread=12.0, forward=3.0)
+        pose = lean(pose, g.neck, -2.0)
+        pose = lean(pose, "head", -7.0 - 5.0 * hmph)
+        pose = twist(pose, "head", 14.0 * hmph)
         for s in ("l", "r"):
-            pose = g.on_lap(pose, s, along=0.5, inward=5.0)
+            pose = g.on_lap(pose, s, along=0.78, inward=-1.0, up=7.0)
         return pose
+
+    # (AEFPCharacterSelect's wince follows this: on the face but for the peek, GrandmaPeek* there = these shares)
+    peek_in, peek_up, peek_down, peek_out = 0.52, 0.60, 0.74, 0.84
 
     def show(t, length):
+        # picked: "아이고 허리야" - hunched forward, the right hand rubbing the small of her back in little circles, the
+        # left gripping her knee, the head hung and shaking slowly; halfway she peeks up (is anyone looking?), then
+        # back to it
         p = t / length
-        thump = 0.62            # the share of the loop spent thumping
-        taps = 6
-        # straightening up after the thumps: the back comes up, the head goes back, then down into the next round
-        up = smooth(0.62, 0.74, p) * (1.0 - smooth(0.88, 1.0, p))
-        k = p / thump * taps if p < thump else 0.0
-        hit = abs(math.sin(math.pi * k)) if p < thump else 0.0      # 0 on the back, 1 drawn off it
-        jolt = (1.0 - hit) if p < thump else 0.0
-        pose = g.sit(14.0 - 12.0 * up + 2.5 * jolt)
-        # turned a little to her left, so the thumping arm shows from the front
+        peek = smooth(peek_in, peek_up, p) * (1.0 - smooth(peek_down, peek_out, p))
+        sigh = wave(p)
+        pose = g.sit(20.0 - 9.0 * peek + 1.5 * sigh)
+        # turned a little to her left, so the arm behind her shows from the front
         for b in g.spine[1:]:
-            pose = twist(pose, b, 30.0 * (1.0 - 0.5 * up) / max(1, len(g.spine) - 1))
-        pose = g.legs(pose, spread=5.0, forward=-2.0)
-        pose = twist(pose, g.neck, -22.0 * (1.0 - 0.5 * up))             # the face still to the front
-        pose = lean(pose, g.neck, -2.0 - 7.0 * up)
-        pose = lean(pose, "head", -3.0 - 12.0 * up + 2.0 * jolt)
-        pose = roll(pose, "head", -7.0 * (1.0 - up))
-        # the left hand braced on the knee
-        pose = g.on_lap(pose, "l", along=0.8, inward=0.0, up=7.0)
-        # the right fist on the small of the back, drawn off and brought down again; resting there while she straightens
+            pose = twist(pose, b, 20.0 * (1.0 - 0.4 * peek) / max(1, len(g.spine) - 1))
+        pose = g.legs(pose, spread=6.0, forward=-2.0)
+        pose = twist(pose, g.neck, -15.0 * (1.0 - 0.4 * peek))             # the face still to the front
+        pose = lean(pose, g.neck, 6.0 * (1.0 - peek) - 4.0 * peek)
+        pose = lean(pose, "head", 9.0 * (1.0 - peek) - 8.0 * peek)
+        pose = roll(pose, "head", -8.0 * (1.0 - peek))
+        pose = twist(pose, "head", 7.0 * wave(2.0 * p) * (1.0 - peek))     # 아이고~
+        pose = g.on_lap(pose, "l", along=0.85, inward=0.0, up=6.0)
+        # the right hand on the small of the back at her side (right behind her it was hidden from the close-up), the
+        # elbow out, rubbing: 8 circles a loop, stopped while she peeks
         pelvis = wpos(pose, "pelvis")
-        low_back = vadd(pelvis, vadd(vmul(RIGHT, 8.0), vadd(vmul(BACK, 9.0), vmul(U, 19.0))))
-        fist = vadd(low_back, vadd(vmul(BACK, 6.0 * hit), vmul(RIGHT, 6.0 * hit)))
-        pose = g.hand(pose, "r", fist, vnorm(vadd(vmul(RIGHT, 1.0), vadd(vmul(BACK, 0.55), vmul(U, 0.1)))))
+        low_back = vadd(pelvis, vadd(vmul(RIGHT, 13.0), vadd(vmul(BACK, 6.0), vmul(U, 19.0))))
+        r = 3.0 * (1.0 - peek)
+        a = 2.0 * math.pi * 8.0 * p
+        palm = vadd(low_back, vadd(vmul(RIGHT, r * math.cos(a)), vmul(U, r * math.sin(a))))
+        pose = g.hand(pose, "r", palm, vnorm(vadd(vmul(RIGHT, 1.0), vadd(vmul(BACK, 0.25), vmul(U, 0.15)))))
         return pose
 
-    g.write("AS_Sit_Idle", idle, 7.0, "EFP seat: Grandma nodding off")
-    g.write("AS_Sit_Show", show, 3.6, "EFP seat: Grandma thumping her back")
+    g.write("AS_Sit_Idle", idle, 6.0, "EFP seat: Grandma sitting tall")
+    g.write("AS_Sit_Show", show, 4.0, "EFP seat: Grandma's bad back (pretending)")
 
 
 # ----- RyuPerf -----
@@ -243,7 +268,10 @@ def ryu_perf():
 
 try:
     grandma()
-    ryu_perf()
+    # (RyuPerf - Lina - sits cross-legged from the ActorCore clips since 2026-12-03: make_lina_sit_clips.py; pass "ryuperf"
+    # to make the old keyframed ones again)
+    if "ryuperf" in sys.argv[1:]:
+        ryu_perf()
     log("DONE")
 except Exception as e:  # noqa: BLE001
     import traceback

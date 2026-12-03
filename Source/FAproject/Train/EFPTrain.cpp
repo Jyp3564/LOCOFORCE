@@ -6,6 +6,9 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundAttenuation.h"
+#include "Core/EFPSound.h"
 
 namespace
 {
@@ -146,6 +149,19 @@ AEFPTrain::AEFPTrain()
 		B->SetRelativeLocation(MapShift - CarRest(Car));
 		return B;
 	};
+	// The running sound, at the locomotive (UpdateRunningSound)
+	{
+		const FEFPTuning& T = FEFPTuning::Get();
+		Running = CreateDefaultSubobject<UAudioComponent>(TEXT("Running"));
+		Running->SetupAttachment(CarPivots[0]);
+		Running->bAutoActivate = false;
+		Running->bOverrideAttenuation = true;
+		Running->AttenuationOverrides.bAttenuate = true;
+		Running->AttenuationOverrides.bSpatialize = true;
+		Running->AttenuationOverrides.AttenuationShape = EAttenuationShape::Sphere;
+		Running->AttenuationOverrides.AttenuationShapeExtents = FVector(T.TrainRunningInnerM * 100.f, 0.f, 0.f);
+		Running->AttenuationOverrides.FalloffDistance = T.TrainRunningFalloffM * 100.f;
+	}
 	Body = MakeBody(TEXT("Body"), 0);
 	TenderBody = MakeBody(TEXT("TenderBody"), 1);
 	FlatcarBody = MakeBody(TEXT("FlatcarBody"), 2);
@@ -448,4 +464,24 @@ void AEFPTrain::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Advance(DeltaSeconds);
+	UpdateRunningSound(DeltaSeconds);
+}
+
+void AEFPTrain::UpdateRunningSound(float Dt)
+{
+	// Heard while it goes round (OrbitScale 1), eased out as it slows to hover; not while the title flies it (scripted).
+	const FEFPTuning& T = FEFPTuning::Get();
+	RunningLevel = FMath::FInterpTo(RunningLevel, bScripted ? 0.f : OrbitScale, Dt, 3.f);
+	if (!Running) return;
+	if (!Running->Sound) Running->SetSound(EFPSound::TrainRunning());
+	if (RunningLevel > 0.02f)
+	{
+		if (!Running->IsPlaying()) Running->Play();
+		Running->SetVolumeMultiplier(RunningLevel * T.TrainRunningVolume);
+		Running->SetPitchMultiplier(FMath::Lerp(0.85f, 1.f, OrbitScale));
+	}
+	else
+	{
+		if (Running->IsPlaying()) Running->Stop();
+	}
 }
