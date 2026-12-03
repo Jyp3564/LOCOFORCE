@@ -29,6 +29,7 @@ enum class EEFPSfx : uint8
 	BreakWood,  // a wooden block
 	BreakStone, // a stone block
 	Kill,       // a villain dying: a heavy body blow
+	KillThud,   // ... and under it a low body thud (the punch pitched down; 2026-12-03, playtest: hits not heavy enough)
 	Blast,      // a drum going off
 	Collapse,   // a lot coming down at once: large debris, pitched down (AEFPStage)
 	// Speed shockwaves (2026-11-25, the user asked for sound with them): Easy Shockwaves' hits, like the burst and the boom

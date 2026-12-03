@@ -138,18 +138,29 @@ void AEFPGameMode::AddReadabilityPostProcess()
 void AEFPGameMode::SetZoneDimStage()
 {
 	// The zone's rectangle (spec x, z, m) in the world: its middle, the way its spec-x side runs, its half sizes.
+	// (2026-12-03: a stage on two islands has a zone each - two rectangles, the sea between them dimmed too)
 	const FEFPStageDef& S = EFPStages::Get(StageIndex);
-	const FBox2D Z = AEFPStage::ZoneBounds(S);
-	bZoneDimStage = S.bZone && Z.bIsValid && Stage;
+	const TArray<FBox2D> Zones = AEFPStage::ZoneBoxes(S);
+	bZoneDimStage = S.bZone && Zones.Num() > 0 && Zones[0].bIsValid && Stage;
 	if (!ZoneDimMat || !bZoneDimStage) return;
 	const FEFPTuning& T = FEFPTuning::Get();
-	const FVector2D C = Z.GetCenter(), Half = Z.GetExtent();
-	const FVector Mid = Stage->SpecToWorld(FVector(C.X, 0.f, C.Y));
 	const FVector Along = Stage->GetActorQuat().RotateVector(EFP::ToUE(FVector(1, 0, 0))).GetSafeNormal2D();
-	ZoneDimMat->SetVectorParameterValue(TEXT("ZoneCenter"), FLinearColor((float)Mid.X, (float)Mid.Y, 0.f));
 	ZoneDimMat->SetVectorParameterValue(TEXT("ZoneAxis"), FLinearColor((float)Along.X, (float)Along.Y, 0.f));
-	// (the side square to the axis is the spec's z: the material turns the axis +90° for it)
-	ZoneDimMat->SetVectorParameterValue(TEXT("ZoneHalf"), FLinearColor((float)(Half.X * EFP::M), (float)(Half.Y * EFP::M), 0.f));
+	for (int32 I = 0; I < 2; I++)
+	{
+		const TCHAR* Center = I == 0 ? TEXT("ZoneCenter") : TEXT("Zone2Center");
+		const TCHAR* HalfName = I == 0 ? TEXT("ZoneHalf") : TEXT("Zone2Half");
+		if (!Zones.IsValidIndex(I) || !Zones[I].bIsValid)
+		{
+			ZoneDimMat->SetVectorParameterValue(HalfName, FLinearColor(0.f, 0.f, 0.f)); // (none)
+			continue;
+		}
+		const FVector2D C = Zones[I].GetCenter(), Half = Zones[I].GetExtent();
+		const FVector Mid = Stage->SpecToWorld(FVector(C.X, 0.f, C.Y));
+		ZoneDimMat->SetVectorParameterValue(Center, FLinearColor((float)Mid.X, (float)Mid.Y, 0.f));
+		// (the side square to the axis is the spec's z: the material turns the axis +90° for it)
+		ZoneDimMat->SetVectorParameterValue(HalfName, FLinearColor((float)(Half.X * EFP::M), (float)(Half.Y * EFP::M), 0.f));
+	}
 	ZoneDimMat->SetScalarParameterValue(TEXT("Dim"), T.ZoneDimAmount);
 	ZoneDimMat->SetScalarParameterValue(TEXT("Soft"), (float)(T.ZoneDimSoftEdge * EFP::M));
 }
@@ -240,6 +251,9 @@ void AEFPGameMode::BeginPlay()
 			if (const UEFPRecords* R = UEFPRecords::Load()) Pick = EFPAssets::FindCharacter(R->Character);
 		CharacterIndex = FMath::Max(0, Pick);
 		Trooper->SetCharacter(CharacterIndex);
+		// (her own weapon only, 2026-12-03 - ResetRun again when the select changes who)
+		Run.OnlyWeapon(CharacterWeapon());
+		PickedWeapon = CharacterWeapon();
 		bSelectPending = !bForced && OffersSelect();
 	}
 #if !UE_BUILD_SHIPPING
@@ -263,7 +277,6 @@ void AEFPGameMode::BeginPlay()
 		FParse::Value(FCommandLine::Get(), TEXT("EFPBonusAttempts="), Run.BonusAttempts);
 	}
 #endif
-	if (bDevLevel) Run.Grant(EEFPWeapon::Katana);
 	bTitlePending = !bDevLevel && OffersTitle();
 	LoadStage(StartStage);
 #if !UE_BUILD_SHIPPING
@@ -283,12 +296,29 @@ void AEFPGameMode::BeginPlay()
 
 // ----- The dev test level -----
 
+EEFPWeapon AEFPGameMode::CharacterWeapon() const
+{
+	return EFPAssets::Character(CharacterIndex).bKatana ? EEFPWeapon::Katana : EEFPWeapon::Kick;
+}
+
+void AEFPGameMode::PlayAs(int32 InCharacterIndex)
+{
+	CharacterIndex = FMath::Clamp(InCharacterIndex, 0, EFPAssets::NumCharacters() - 1);
+	if (Trooper) Trooper->SetCharacter(CharacterIndex);
+	ResetRun();
+	ApplyRun();
+	if (Trooper) Trooper->SetWeapon(PickedWeapon);
+}
+
 void AEFPGameMode::ResetRun()
 {
 	const int32 Kick = Run.Levels[0], Katana = Run.Levels[1];
 	Run.Reset();
+	// Each character keeps her own weapon, the run through (the user, 2026-12-03: 무대 류 the kick, 할머니 the katana;
+	// both to pick from on the train before). The dev level keeps its levels.
+	Run.OnlyWeapon(CharacterWeapon());
+	PickedWeapon = CharacterWeapon();
 	if (!bDevLevel) return;
-	Run.Grant(EEFPWeapon::Katana);
 	Run.Levels[0] = Kick;
 	Run.Levels[1] = Katana;
 }
@@ -552,7 +582,6 @@ void AEFPGameMode::ConfirmCharacter()
 	Trooper->SetCharacter(CharacterIndex);
 	// the character is the run's from here (changing it means a new run)
 	ResetRun();
-	PickedWeapon = EEFPWeapon::Kick;
 	ApplyRun();
 	Trooper->SetBodyShown(true);
 	if (GetGameInstance() && !GIsAutomationTesting)
@@ -600,7 +629,7 @@ void AEFPGameMode::LoadStage(int32 Index, bool bRetry)
 		Forge->Destroy();
 		Forge = nullptr;
 	}
-	if (!Run.Has(PickedWeapon)) PickedWeapon = EEFPWeapon::Kick;
+	if (!Run.Has(PickedWeapon)) PickedWeapon = CharacterWeapon();
 	ApplyRun();
 	Popups.Reset();
 	KillPops.Reset();
@@ -668,7 +697,6 @@ void AEFPGameMode::StartNewRun()
 	UE_LOG(LogEFPFlow, Log, TEXT("New run (the last one %s at %s)"), Result == EResult::RunCleared ? TEXT("cleared") : TEXT("ended"),
 		*EFPStages::Get(StageIndex).Code);
 	ResetRun();
-	PickedWeapon = EEFPWeapon::Kick;
 	// (the dev level: the same stage again, the same character)
 	bSelectPending = !bDevLevel && OffersSelect();
 	LoadStage(bDevLevel ? StageIndex : 0);
@@ -687,7 +715,9 @@ void AEFPGameMode::ChooseReward(EEFPBossReward R)
 	if (Flow != EEFPFlowState::Result || !bRewardPending || bRewardWeapon || !CanTakeReward(R)) return;
 	if (R == EEFPBossReward::Weapon)
 	{
-		bRewardWeapon = true; // which weapon, next
+		// (on the character's own weapon - no "which weapon" step since 2026-12-03, each character keeps hers)
+		bRewardWeapon = true;
+		ChooseRewardWeapon(PickedWeapon);
 		return;
 	}
 	Run.TakeReward(R, EEFPWeapon::Kick);
@@ -733,7 +763,7 @@ void AEFPGameMode::EnterUpgrade()
 	if (UEFPTimeSubsystem* Time = UEFPTimeSubsystem::Get(this)) Time->ResetAll();
 	Trooper->SetCourse(Rail->BuildRidePath(), Stage->GetActorLocation(), Rail->GetRootComponent());
 	Trooper->ResetToStart();
-	UpgradeWeapon = Run.Has(PickedWeapon) ? PickedWeapon : EEFPWeapon::Kick;
+	UpgradeWeapon = CharacterWeapon(); // (her own weapon, 2026-12-03)
 	Trooper->SetWeapon(UpgradeWeapon);
 	Trooper->SetBodyShown(true);
 	if (!Forge)
@@ -899,7 +929,7 @@ void AEFPGameMode::BeginAttempt(bool bObserve)
 	// trooper is carried along on it (probed after the stage is built so it finds the rail top, not leftovers).
 	Trooper->SetCourse(Rail->BuildRidePath(), Stage->GetActorLocation(), Rail->GetRootComponent());
 	Trooper->ResetToStart();
-	Trooper->SetWeapon(HasWeaponSelect() ? PickedWeapon : EEFPWeapon::Kick);
+	Trooper->SetWeapon(PickedWeapon);
 	if (bObserve) EnterPhase(EEFPFlowState::Observe);
 	else EnterScout();
 }
@@ -942,7 +972,7 @@ void AEFPGameMode::CycleWeapon(int32 Step)
 		if (Step != 0) PickUpgradeWeapon(UpgradeWeapon == EEFPWeapon::Kick ? EEFPWeapon::Katana : EEFPWeapon::Kick);
 		return;
 	}
-	// Two weapons for now: either way is the other one.
+	// (Each character has one weapon since 2026-12-03, so ChooseWeapon turns this down.)
 	if (Step != 0) ChooseWeapon(PickedWeapon == EEFPWeapon::Kick ? EEFPWeapon::Katana : EEFPWeapon::Kick);
 }
 
@@ -951,7 +981,7 @@ void AEFPGameMode::ConfirmSortie()
 	if (Flow != EEFPFlowState::Scout || GetPhaseElapsed() < FEFPTuning::Get().ScoutConfirmAfter) return;
 	// Where from is now: the train eases to a hover here, and the weapon in hand is the one.
 	Train->SetHover(true, FEFPTuning::Get().TrainStopTime);
-	Trooper->SetWeapon(HasWeaponSelect() ? PickedWeapon : EEFPWeapon::Kick);
+	Trooper->SetWeapon(PickedWeapon);
 	EnterPhase(EEFPFlowState::Sortie);
 }
 
@@ -1782,9 +1812,7 @@ void AEFPGameMode::ShowResult(bool bClear)
 	Result = EResult::StageClear;
 	// The coins: the clear's base, the kills so far, the sorties left.
 	Payout = Run.Settle(AttemptsLeft);
-	// The next weapon (the katana on the first clear), unless the run ends here.
-	if (!IsLastStage() && Run.NextWeapon(NewWeapon))
-		bGotWeapon = Run.Grant(NewWeapon);
+	// (No new weapon on a clear any more: each character has her own, the run through - the user, 2026-12-03.)
 	// A boss: one of three first.
 	if (S.bBoss) bRewardPending = true;
 	else FinishClear();

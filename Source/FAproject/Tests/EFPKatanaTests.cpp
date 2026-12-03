@@ -20,16 +20,16 @@
 namespace
 {
 	constexpr EAutomationTestFlags KatanaFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
-	constexpr int32 Barracks = 5; // 2-1 경사 막사
+	constexpr int32 Hideout = 0; // 1-1 무인도 은신처 (2-1's barracks until its region went, 2026-12-03)
 
-	/** Stage 2-1 standing, with a trooper to fly in. */
+	/** Stage 1-1 standing, with a trooper to fly in. */
 	struct FEFPKatanaWorld : FEFPTestWorld
 	{
 		AEFPPlayer* Trooper = nullptr;
 
 		FEFPKatanaWorld()
 		{
-			Stage->BuildStage(Barracks);
+			Stage->BuildStage(Hideout);
 			FActorSpawnParameters P;
 			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			Trooper = World->SpawnActor<AEFPPlayer>(Stage->SpecToWorld(FVector(0, 2.2f, -60.f)), FRotator::ZeroRotator, P);
@@ -56,8 +56,8 @@ bool FEFPKatanaCut::RunTest(const FString&)
 	for (AEFPDamageableBody* B : W.Stage->GetBodies())
 		if (AEFPBlock* K = Cast<AEFPBlock>(B)) Before.Add(K, W.VolumeM3(K));
 
-	// 12 m in front of the right front post, level with its top half: inside the blade's 14 m
-	W.Trooper->DebugSlashFrom(W.Stage->SpecToWorld(FVector(1.f, 2.2f, -12.f)), W.In(), EGaugeGrade::Normal);
+	// 12 m in front of the right front pillar, level with its top half: inside the blade's 14 m
+	W.Trooper->DebugSlashFrom(W.Stage->SpecToWorld(FVector(1.5f, 2.2f, -12.f)), W.In(), EGaugeGrade::Normal);
 	const UEFPKatanaComponent* K = W.Trooper->GetKatana();
 	TestFalse(TEXT("in reach: not a whiff"), K->Whiffed());
 	TestTrue(TEXT("something cut"), K->GetBodiesCut() >= 1);
@@ -108,9 +108,9 @@ bool FEFPKatanaSnap::RunTest(const FString&)
 	int32 Shakes = 0;
 	Time->OnShake.AddLambda([&](float, float) { Shakes++; });
 	const int32 Snaps0 = Time->SnapCount;
-	W.Trooper->DebugSlashFrom(W.Stage->SpecToWorld(FVector(1.f, 2.2f, -30.f)), W.In(), EGaugeGrade::Perfect);
+	W.Trooper->DebugSlashFrom(W.Stage->SpecToWorld(FVector(1.5f, 2.2f, -30.f)), W.In(), EGaugeGrade::Perfect);
 	TestEqual(TEXT("a whiff: no push"), Time->SnapCount - Snaps0, 0);
-	W.Trooper->DebugSlashFrom(W.Stage->SpecToWorld(FVector(1.f, 2.2f, -12.f)), W.In(), EGaugeGrade::Perfect);
+	W.Trooper->DebugSlashFrom(W.Stage->SpecToWorld(FVector(1.5f, 2.2f, -12.f)), W.In(), EGaugeGrade::Perfect);
 	TestFalse(TEXT("in reach"), W.Trooper->GetKatana()->Whiffed());
 	TestEqual(TEXT("one push"), Time->SnapCount - Snaps0, 1);
 	TestEqual(TEXT("no trauma shake"), Shakes, 0);
@@ -122,30 +122,30 @@ bool FEFPKatanaWhiff::RunTest(const FString&)
 {
 	FEFPKatanaWorld W;
 	const int32 Bodies = W.Stage->GetBodies().Num();
-	W.Trooper->DebugSlashFrom(W.Stage->SpecToWorld(FVector(1.f, 2.2f, -30.f)), W.In(), EGaugeGrade::Perfect);
+	W.Trooper->DebugSlashFrom(W.Stage->SpecToWorld(FVector(1.5f, 2.2f, -30.f)), W.In(), EGaugeGrade::Perfect);
 	TestTrue(TEXT("out of reach: a whiff"), W.Trooper->GetKatana()->Whiffed());
 	TestEqual(TEXT("nothing cut"), W.Trooper->GetKatana()->GetBodiesCut(), 0);
 	TestEqual(TEXT("no new parts"), W.Stage->GetBodies().Num(), Bodies);
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPKatanaCharge, "EFP.Katana.ChargesFromAfarAndTheClickCutsTheBarracksDown", KatanaFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPKatanaCharge, "EFP.Katana.ChargesFromAfarAndTheClickCutsTheHideout", KatanaFlags)
 bool FEFPKatanaCharge::RunTest(const FString&)
 {
 	FEFPKatanaWorld W;
-	// (along the right front post's inner side, where a cut catches on it and its slant takes all three)
-	W.Trooper->DebugChargeFrom(W.Stage->SpecToWorld(FVector(0.5f, 2.2f, -40.f)), W.In(), EGaugeGrade::Normal);
+	// (along the right front pillar's inner side, where a cut catches on it)
+	W.Trooper->DebugChargeFrom(W.Stage->SpecToWorld(FVector(1.15f, 2.2f, -40.f)), W.In(), EGaugeGrade::Normal);
 	TestEqual(TEXT("the click starts a charge, not a cut"), (int32)W.Trooper->GetState(), (int32)EEFPPlayerState::Charging);
-	// The cut line comes up once the barracks is in reach; then the player clicks
+	// The cut line comes up once the hideout is in reach; then the player clicks
 	if (!TestTrue(TEXT("in reach during the charge"), W.StepUntil(3.f, [&] { return W.Trooper->IsKatanaInReach(); }))) return false;
 	TestEqual(TEXT("no cut of its own"), (int32)W.Trooper->GetState(), (int32)EEFPPlayerState::Charging);
 	W.Trooper->DebugCutNow();
-	// (2026-11-26: two stilt towers stand in front of and behind the barracks, a guard on each - a second move)
-	W.StepUntil(8.f, [&] { return W.Stage->RemainingTargets() <= 2; });
+	// (since 2026-12-03 on 1-1: what one cut brings down of the hideout is the replay's to say, KatanaProbe)
+	W.Step(3.f);
 	AddInfo(FString::Printf(TEXT("charged %.1f m, cut %d, targets left %d"), W.Trooper->GetKatana()->GetChargeDistanceM(),
 		W.Trooper->GetKatana()->GetBodiesCut(), W.Stage->RemainingTargets()));
-	TestTrue(TEXT("the charge carries the blade 20 m and more toward the barracks (clicked as soon as in reach)"), W.Trooper->GetKatana()->GetChargeDistanceM() > 20.f);
-	TestEqual(TEXT("one slash brings the roof down on all four, the towers' two guards left"), W.Stage->RemainingTargets(), 2);
+	TestTrue(TEXT("the charge carries the blade 20 m and more toward the hideout (clicked as soon as in reach)"), W.Trooper->GetKatana()->GetChargeDistanceM() > 20.f);
+	TestTrue(TEXT("the click cut the pillars"), W.Trooper->GetKatana()->GetBodiesCut() >= 1);
 	return true;
 }
 
@@ -153,6 +153,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPKatanaCutNow, "EFP.Katana.SecondClickCutsWh
 bool FEFPKatanaCutNow::RunTest(const FString&)
 {
 	FEFPKatanaWorld W;
+	const int32 Targets = W.Stage->RemainingTargets();
 	W.Trooper->DebugChargeFrom(W.Stage->SpecToWorld(FVector(0, 2.2f, -60.f)), W.In(), EGaugeGrade::Normal);
 	W.Frame();
 	W.Frame();
@@ -160,9 +161,9 @@ bool FEFPKatanaCutNow::RunTest(const FString&)
 	W.Frame();
 	W.Frame();
 	TestNotEqual(TEXT("the second click ends the charge with a cut"), (int32)W.Trooper->GetState(), (int32)EEFPPlayerState::Charging);
-	TestTrue(TEXT("cut in mid-air, far short of the barracks"), W.Trooper->GetKatana()->Whiffed());
+	TestTrue(TEXT("cut in mid-air, far short of the hideout"), W.Trooper->GetKatana()->Whiffed());
 	TestTrue(TEXT("within 10 m"), W.Trooper->GetKatana()->GetChargeDistanceM() < 10.f);
-	TestEqual(TEXT("all six still there"), W.Stage->RemainingTargets(), 6); // (v5 2-1: two on each roof; the towers' two, 11-26)
+	TestEqual(TEXT("all still there"), W.Stage->RemainingTargets(), Targets);
 	return true;
 }
 
@@ -189,10 +190,10 @@ bool FEFPKatanaNoAutoCut::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPKatanaCutsOnContact, "EFP.Katana.RunningIntoSomethingCuttableCutsIt", KatanaFlags)
 bool FEFPKatanaCutsOnContact::RunTest(const FString&)
 {
-	// No click: the charge runs into the barracks and cuts there (it used to just stop dead against it)
+	// No click: the charge runs into the hideout's pillar and cuts there (it used to just stop dead against it)
 	FEFPKatanaWorld W;
 	bool bSlashed = false;
-	W.Trooper->DebugChargeFrom(W.Stage->SpecToWorld(FVector(0, 2.2f, -40.f)), W.In(), EGaugeGrade::Normal);
+	W.Trooper->DebugChargeFrom(W.Stage->SpecToWorld(FVector(1.5f, 2.2f, -40.f)), W.In(), EGaugeGrade::Normal);
 	W.StepUntil(6.f, [&]
 	{
 		bSlashed |= W.Trooper->GetState() == EEFPPlayerState::Slashing;
@@ -210,7 +211,7 @@ bool FEFPKatanaNoTimeLimit::RunTest(const FString&)
 	// Started early in the glide, about 200 m out (it used to run out after 3 s / 165 m, short of the structure)
 	FEFPKatanaWorld W;
 	bool bSlashed = false;
-	W.Trooper->DebugChargeFrom(W.Stage->SpecToWorld(FVector(0, 2.2f, -200.f)), W.In(), EGaugeGrade::Normal);
+	W.Trooper->DebugChargeFrom(W.Stage->SpecToWorld(FVector(1.5f, 2.2f, -200.f)), W.In(), EGaugeGrade::Normal);
 	W.StepUntil(8.f, [&]
 	{
 		bSlashed |= W.Trooper->GetState() == EEFPPlayerState::Slashing;

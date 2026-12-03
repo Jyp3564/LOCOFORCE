@@ -252,6 +252,7 @@ void AEFPStage::SoundBreak(const AEFPDamageableBody* B)
 		KillChain = KillAt - LastKillAt <= T.KillChainWindow ? FMath::Min(KillChain + 1, T.KillChainMax) : 0;
 		LastKillAt = KillAt;
 		EFPSound::Play(this, EEFPSfx::Kill, T.KillVolume, 1.f + T.KillChainPitch * KillChain);
+		if (T.KillThudVolume > 0.f) EFPSound::Play(this, EEFPSfx::KillThud, T.KillThudVolume, T.KillThudPitch * FMath::FRandRange(0.95f, 1.05f));
 		return;
 	}
 	if (B->IsA<AEFPExplosive>())
@@ -307,36 +308,55 @@ bool AEFPStage::AllBodiesSlow(float SpeedMS) const
 	return true;
 }
 
+namespace
+{
+	/** Spec (x, z) extent, plus the painted margin, of what in the stage stands nearest island Only (-1: all of it). */
+	FBox2D ZoneOf(const FEFPStageDef& S, const TArray<FEFPIslandDef>& Islands, int32 Only)
+	{
+		FBox2D B(ForceInit);
+		auto Nearest = [&Islands](const FVector& C)
+		{
+			int32 Best = 0;
+			double BestD = 1e18;
+			for (int32 I = 0; I < Islands.Num(); I++)
+			{
+				const double D = FVector2D(C.X - Islands[I].X, C.Z - Islands[I].Z).SizeSquared();
+				if (D < BestD) { BestD = D; Best = I; }
+			}
+			return Best;
+		};
+		auto Add = [&](const FVector& C, float HalfX, float HalfZ)
+		{
+			if (Only >= 0 && Nearest(C) != Only) return;
+			B += FVector2D(C.X - HalfX, C.Z - HalfZ);
+			B += FVector2D(C.X + HalfX, C.Z + HalfZ);
+		};
+		for (const FEFPBlockDef& D : S.Blocks) Add(D.Center, D.Size.X * 0.5f, D.Size.Z * 0.5f);
+		for (const FEFPTargetDef& D : S.Targets)
+		{
+			const float R = D.Kind == ETargetKind::WeakPoint ? D.Radius : 0.5f * AEFPTarget::SizeMultiplier(D.Kind);
+			Add(D.Position, R, R);
+		}
+		for (const FEFPExplosiveDef& D : S.Explosives) Add(D.Center, 0.5f, 0.5f);
+		return B.bIsValid ? B.ExpandBy(AEFPStage::ZoneMarginM) : B;
+	}
+}
+
 FBox2D AEFPStage::ZoneBounds(const FEFPStageDef& S)
 {
 	// Spec (x, z) extent of everything in the stage, plus the painted margin.
-	FBox2D B(ForceInit);
-	auto Add = [&B](const FVector& C, float HalfX, float HalfZ)
-	{
-		B += FVector2D(C.X - HalfX, C.Z - HalfZ);
-		B += FVector2D(C.X + HalfX, C.Z + HalfZ);
-	};
-	for (const FEFPBlockDef& D : S.Blocks) Add(D.Center, D.Size.X * 0.5f, D.Size.Z * 0.5f);
-	for (const FEFPTargetDef& D : S.Targets)
-	{
-		const float R = D.Kind == ETargetKind::WeakPoint ? D.Radius : 0.5f * AEFPTarget::SizeMultiplier(D.Kind);
-		Add(D.Position, R, R);
-	}
-	for (const FEFPExplosiveDef& D : S.Explosives) Add(D.Center, 0.5f, 0.5f);
-	if (!B.bIsValid) return B;
-	B = B.ExpandBy(ZoneMarginM);
-	// On the quay the paint stops inside the water's edge lines (0.3 m): at the quay edge, or a pier's sides and end.
-	if (S.Region >= 2)
-	{
-		const float Line = 0.3f;
-		if (S.PierHalfWidth > 0.f)
-		{
-			B.Min.X = FMath::Max(B.Min.X, Line - S.PierHalfWidth); B.Max.X = FMath::Min(B.Max.X, S.PierHalfWidth - Line);
-			B.Max.Y = FMath::Min(B.Max.Y, S.PierEndZ - Line);
-		}
-		else B.Max.Y = FMath::Min(B.Max.Y, S.QuayEdgeZ - Line);
-	}
-	return B;
+	return ZoneOf(S, IslandsOf(S), -1);
+}
+
+TArray<FBox2D> AEFPStage::ZoneBoxes(const FEFPStageDef& S)
+{
+	const TArray<FEFPIslandDef> Islands = IslandsOf(S);
+	TArray<FBox2D> Out;
+	if (Islands.Num() <= 1) Out.Add(ZoneBounds(S));
+	else
+		for (int32 I = 0; I < Islands.Num(); I++)
+			if (const FBox2D B = ZoneOf(S, Islands, I); B.bIsValid) Out.Add(B);
+	return Out;
 }
 
 void AEFPStage::PaintZone(const FEFPStageDef& S)
@@ -344,20 +364,26 @@ void AEFPStage::PaintZone(const FEFPStageDef& S)
 	// A work zone painted on the ground round the structure (2026-11-18): a slightly darker pad and a yellow border,
 	// flat and without collision. It frames what the player is meant to hit; everything outside is scenery. On the
 	// island the pad is packed, darker sand.
-	const FBox2D B = ZoneBounds(S);
-	if (!B.bIsValid) return;
+	// (One an island: the stages on two islands get two, each round what stands on its island - 2026-12-03.)
+	const TArray<FBox2D> Boxes = ZoneBoxes(S);
+	for (int32 I = 0; I < Boxes.Num(); I++)
+		if (Boxes[I].bIsValid) PaintZoneBox(Boxes[I], I == 0 ? FString() : FString::Printf(TEXT("_%d"), I + 1));
+}
+
+void AEFPStage::PaintZoneBox(const FBox2D& B, const FString& Suffix)
+{
 	const FVector2D C = B.GetCenter(), Sz = B.GetSize();
 	const float W = 0.35f; // border width
-	const FLinearColor Pad = S.Region <= 1 ? FLinearColor(0.36f, 0.3f, 0.22f) : FLinearColor(0.4f, 0.41f, 0.43f);
+	const FLinearColor Pad(0.36f, 0.3f, 0.22f);
 	// (golden like the posts' tape, EFPBlock::AddKeyBand; a touch more saturated so it still frames the zone on the sand)
 	const FLinearColor Paint(0.82f, 0.5f, 0.06f);
 	// Pad 0..6 mm over the quay top, paint 6..12 mm (above the pad, so neither fights it).
-	AddBox(TEXT("Zone_Pad"), FVector(C.X, 0.003f, C.Y), FVector(Sz.X, 0.006f, Sz.Y), Pad, false);
+	AddBox(TEXT("Zone_Pad") + Suffix, FVector(C.X, 0.003f, C.Y), FVector(Sz.X, 0.006f, Sz.Y), Pad, false);
 	const float PY = 0.009f, PH = 0.006f;
-	AddBox(TEXT("Zone_Line_Front"), FVector(C.X, PY, B.Min.Y + W * 0.5f), FVector(Sz.X, PH, W), Paint, false);
-	AddBox(TEXT("Zone_Line_Back"), FVector(C.X, PY, B.Max.Y - W * 0.5f), FVector(Sz.X, PH, W), Paint, false);
-	AddBox(TEXT("Zone_Line_Left"), FVector(B.Min.X + W * 0.5f, PY, C.Y), FVector(W, PH, Sz.Y - 2.f * W), Paint, false);
-	AddBox(TEXT("Zone_Line_Right"), FVector(B.Max.X - W * 0.5f, PY, C.Y), FVector(W, PH, Sz.Y - 2.f * W), Paint, false);
+	AddBox(TEXT("Zone_Line_Front") + Suffix, FVector(C.X, PY, B.Min.Y + W * 0.5f), FVector(Sz.X, PH, W), Paint, false);
+	AddBox(TEXT("Zone_Line_Back") + Suffix, FVector(C.X, PY, B.Max.Y - W * 0.5f), FVector(Sz.X, PH, W), Paint, false);
+	AddBox(TEXT("Zone_Line_Left") + Suffix, FVector(B.Min.X + W * 0.5f, PY, C.Y), FVector(W, PH, Sz.Y - 2.f * W), Paint, false);
+	AddBox(TEXT("Zone_Line_Right") + Suffix, FVector(B.Max.X - W * 0.5f, PY, C.Y), FVector(W, PH, Sz.Y - 2.f * W), Paint, false);
 
 	// The border shines (2026-11-26, the user: the yellow square should glow so it shows from far away, "vfx로 처리").
 	// On each painted line stands a curtain of light, brightest at the paint and gone ZoneGlowHeight up, breathing,
@@ -369,7 +395,7 @@ void AEFPStage::PaintZone(const FEFPStageDef& S)
 		? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/EFP/Materials/M_EFP_ZoneGlow.M_EFP_ZoneGlow")) : nullptr;
 	if (!Glow) return;
 	const FLinearColor Light(1.f, 0.62f, 0.08f);
-	auto Shine = [&](const TCHAR* Name, const FVector& At, const FVector& Size, float Intensity, float HeightM)
+	auto Shine = [&](const FString& Name, const FVector& At, const FVector& Size, float Intensity, float HeightM)
 	{
 		UStaticMeshComponent* G = AddBox(Name, At, Size, Light, false);
 		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Glow, this);
@@ -392,14 +418,14 @@ void AEFPStage::PaintZone(const FEFPStageDef& S)
 	{
 		auto Box = [&](float Across, float Up) { return S2.bAlongX ? FVector(S2.Len, Up, Across) : FVector(Across, Up, S2.Len); };
 		// (the curtain a little thinner than the line, so its two faces stand inside the paint's width)
-		Shine(*FString::Printf(TEXT("ZoneGlow_Curtain_%s"), S2.Name), FVector(S2.At.X, PY + PH + H * 0.5f, S2.At.Y), Box(W * 0.5f, H), T.ZoneGlowIntensity, H);
-		Shine(*FString::Printf(TEXT("ZoneGlow_Line_%s"), S2.Name), FVector(S2.At.X, PY + PH + 0.004f, S2.At.Y), Box(W, 0.004f), T.ZoneGlowFlat, NoFade);
+		Shine(FString::Printf(TEXT("ZoneGlow_Curtain_%s%s"), S2.Name, *Suffix), FVector(S2.At.X, PY + PH + H * 0.5f, S2.At.Y), Box(W * 0.5f, H), T.ZoneGlowIntensity, H);
+		Shine(FString::Printf(TEXT("ZoneGlow_Line_%s%s"), S2.Name, *Suffix), FVector(S2.At.X, PY + PH + 0.004f, S2.At.Y), Box(W, 0.004f), T.ZoneGlowFlat, NoFade);
 		if (Halo > 0.f)
-			Shine(*FString::Printf(TEXT("ZoneGlow_Halo_%s"), S2.Name), FVector(S2.At.X, PY + PH + 0.01f, S2.At.Y), Box(W + 2.f * Halo, 0.004f), T.ZoneGlowFlat * 0.3f, NoFade);
+			Shine(FString::Printf(TEXT("ZoneGlow_Halo_%s%s"), S2.Name, *Suffix), FVector(S2.At.X, PY + PH + 0.01f, S2.At.Y), Box(W + 2.f * Halo, 0.004f), T.ZoneGlowFlat * 0.3f, NoFade);
 	}
 }
 
-// ----- Backdrop (spec: 지역 배경). Sea always; region 1 the island, region 2 the harbour. -----
+// ----- Backdrop (spec: 지역 배경). The sea, and the island or islands. -----
 
 UStaticMeshComponent* AEFPStage::AddBox(const FString& Name, const FVector& CenterM, const FVector& SizeM,
 	const FLinearColor& Color, bool bCollision, bool bVisible, UStaticMesh* Mesh, bool bMovable)
@@ -437,42 +463,9 @@ void AEFPStage::BuildBackdrop(const FEFPStageDef& S)
 	if (UMaterialInterface* Ocean = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/EFP/Materials/M_EFP_Ocean.M_EFP_Ocean")))
 		SeaBox->SetMaterial(0, Ocean);
 
-	// Region 1 is a desert island again (2026-11-18, the user: "지역 1 항구 대체"); region 2 the harbour.
-	if (S.Region <= 1) BuildIsland();
-	else BuildHarbour(S);
-}
-
-void AEFPStage::BuildHarbour(const FEFPStageDef& S)
-{
-	// Only the quays, the pier and the edge lines, all of it ground (2026-11-21): the container stacks, warehouse and
-	// gantry were boxes made without art and read like things to hit, so they are gone - scenery comes back only as
-	// real art that plainly reads as scenery (spec 지역 배경). Nothing here is red or yellow (red is the drums', gold
-	// the supports' to kick), and the decor gas tanks are long gone (a tank is always a drum that goes off).
-	const FLinearColor Concrete(0.6f, 0.6f, 0.58f), EdgePaint(0.86f, 0.87f, 0.85f);
-
-	// Front quay, top 0, 6 thick, from its water edge (z 4.5 by default) 34.5 m back; water from the edge to z 30;
-	// far quay z 30..70. A pier (2-3) runs out from the edge into the water.
-	const float FrontEdge = S.QuayEdgeZ, Back = FrontEdge - 34.5f;
-	AddBox(TEXT("Quay_Front"), FVector(0, -3, (FrontEdge + Back) * 0.5f), FVector(120, 6, FrontEdge - Back), Concrete, true);
-	AddBox(TEXT("Quay_Far"), FVector(0, -3, 50), FVector(120, 6, 40), Concrete, true);
-	// A painted line on the water edges only (no kerb, so pushed bodies go over).
-	const float Line = 0.3f, LineY = 0.005f, LineH = 0.01f;
-	const float HW = S.PierHalfWidth;
-	if (HW > 0.f)
-	{
-		const float PierLen = S.PierEndZ - FrontEdge;
-		AddBox(TEXT("Quay_Pier"), FVector(0, -3, (FrontEdge + S.PierEndZ) * 0.5f), FVector(2.f * HW, 6, PierLen), Concrete, true);
-		for (const float Sign : { -1.f, 1.f })
-		{
-			AddBox(FString::Printf(TEXT("Quay_Edge_Line_%s"), Sign < 0 ? TEXT("L") : TEXT("R")),
-				FVector(Sign * (HW + 60.f) * 0.5f, LineY, FrontEdge - Line * 0.5f), FVector(60.f - HW, LineH, Line), EdgePaint, false);
-			AddBox(FString::Printf(TEXT("Pier_Edge_Line_%s"), Sign < 0 ? TEXT("L") : TEXT("R")),
-				FVector(Sign * (HW - Line * 0.5f), LineY, (FrontEdge + S.PierEndZ) * 0.5f), FVector(Line, LineH, PierLen), EdgePaint, false);
-		}
-		AddBox(TEXT("Pier_Edge_Line_End"), FVector(0, LineY, S.PierEndZ - Line * 0.5f), FVector(2.f * HW, LineH, Line), EdgePaint, false);
-	}
-	else
-		AddBox(TEXT("Quay_Edge_Line"), FVector(0, LineY, FrontEdge - Line * 0.5f), FVector(120, LineH, Line), EdgePaint, false);
+	// A desert island (2026-11-18, the user: "지역 1 항구 대체"), or two middle-sized ones (2026-12-03). (Region 2, the
+	// harbour's quays, went with its stages the same day: "현재 항구 컨셉으로 제작된 모든 레벨은 일단 제거".)
+	for (int32 I = 0; I < IslandsOf(S).Num(); I++) BuildIsland(S, I);
 }
 
 // ----- The desert island (region 1) -----
@@ -480,8 +473,9 @@ void AEFPStage::BuildHarbour(const FEFPStageDef& S)
 namespace
 {
 	/** How far the beach reaches out at this bearing, as a share of the usual: the coast wobbles. */
-	float CoastStretch(float Theta)
+	float CoastStretch(float Theta, float Phase = 0.f)
 	{
+		Theta += Phase;
 		return 1.f + 0.35f * FMath::Sin(3.f * Theta + 0.7f) + 0.2f * FMath::Sin(5.f * Theta + 2.1f);
 	}
 
@@ -506,9 +500,31 @@ namespace
 
 float AEFPStage::IslandHeightM(float XM, float ZM)
 {
+	return IslandHeightM(FEFPIslandDef(), XM, ZM);
+}
+
+float AEFPStage::IslandHeightM(const FEFPIslandDef& I, float XM, float ZM)
+{
+	XM -= I.X;
+	ZM -= I.Z;
 	const float R = FMath::Sqrt(XM * XM + ZM * ZM);
-	if (R <= IslandFlatM) return 0.f;
-	return BeachHeightM((R - IslandFlatM) / CoastStretch(FMath::Atan2(ZM, XM)));
+	if (R <= I.FlatM) return 0.f;
+	return BeachHeightM((R - I.FlatM) / (FMath::Max(I.BeachScale, 0.05f) * CoastStretch(FMath::Atan2(ZM, XM), I.Phase)));
+}
+
+TArray<FEFPIslandDef> AEFPStage::IslandsOf(const FEFPStageDef& S)
+{
+	if (S.Islands.Num() > 0) return S.Islands;
+	FEFPIslandDef Big;
+	Big.FlatM = IslandFlatM;
+	return { Big };
+}
+
+float AEFPStage::GroundHeightM(const FEFPStageDef& S, float XM, float ZM)
+{
+	float H = -1e9f;
+	for (const FEFPIslandDef& I : IslandsOf(S)) H = FMath::Max(H, IslandHeightM(I, XM, ZM));
+	return H;
 }
 
 UStaticMeshComponent* AEFPStage::AddProp(const FString& Name, UStaticMesh* Mesh, float XM, float ZM, float YawDeg, float Scale,
@@ -519,7 +535,8 @@ UStaticMeshComponent* AEFPStage::AddProp(const FString& Name, UStaticMesh* Mesh,
 	C->SetStaticMesh(Mesh);
 	C->SetupAttachment(RootComponent);
 	// Its bottom on the ground there (less the sink), leaning TiltDeg.
-	const float Ground = IslandHeightM(XM, ZM) - SinkM;
+	const FEFPStageDef* Def = GetStageDef();
+	const float Ground = (Def ? GroundHeightM(*Def, XM, ZM) : IslandHeightM(XM, ZM)) - SinkM;
 	const double Bottom = Mesh->GetBoundingBox().Min.Z * Scale;
 	C->SetRelativeLocation(EFP::ToUE(FVector(XM, Ground, ZM)) - FVector(0, 0, Bottom));
 	C->SetRelativeRotation(FRotator(TiltDeg, YawDeg, 0.f));
@@ -531,15 +548,21 @@ UStaticMeshComponent* AEFPStage::AddProp(const FString& Name, UStaticMesh* Mesh,
 	return C;
 }
 
-void AEFPStage::BuildIsland()
+void AEFPStage::BuildIsland(const FEFPStageDef& S, int32 Index)
 {
+	// (2026-12-03: any island of the stage - the big one round the anchor, or one of two middle-sized ones, scaled
+	// from it: the flat by FlatM / 30, the beach by BeachScale, the scenery round it with them.)
+	const FEFPIslandDef Isle = IslandsOf(S)[Index];
+	const float K = Isle.FlatM / IslandFlatM, Beach = FMath::Max(Isle.BeachScale, 0.05f);
+	const bool bBig = S.Islands.Num() == 0;
+	const FString Sfx = Index == 0 ? FString() : FString::Printf(TEXT("_%d"), Index + 1);
 	// A sand island (2026-11-18): flat within 30 m of the structure (everything of every region-1 stage stands within
 	// 19 m, the kaiju included), then a beach easing into the sea, its coast wobbling between about 5 and 19 m
 	// further out. Pushed off the flat, a body slides down the sand into the water: below y -1 it's a ring-out.
 	// One procedural mesh, colliding as Ground (complex as simple), sand from the Pirate Stilt Village Island pack
 	// laid in world space (M_EFP_Sand, Tools/Env/make_island_kit.py), wet toward the waterline (vertex red).
 	const int32 Seg = 128;
-	const float FlatRings[] = { 10.f, 20.f, 26.f, IslandFlatM };
+	const float FlatRings[] = { 10.f * K, 20.f * K, 26.f * K, Isle.FlatM };
 	const float BeachRings[] = { 1.f, 2.f, 3.5f, 5.f, 7.f, 9.5f, 12.5f, 16.f, 21.f, 28.f, 38.f };
 	TArray<FVector> V, N;
 	TArray<FVector2D> UV;
@@ -548,7 +571,7 @@ void AEFPStage::BuildIsland()
 	TArray<int32> T;
 	auto AddVert = [&](float X, float Y, float Z)
 	{
-		const FVector P = EFP::ToUE(FVector(X, Y, Z));
+		const FVector P = EFP::ToUE(FVector(X + Isle.X, Y, Z + Isle.Z));
 		V.Add(P);
 		UV.Add(FVector2D(P.X, P.Y) / 300.0);
 		const float Wet = FMath::Clamp((-Y - 0.3f) / 1.4f, 0.f, 1.f);
@@ -561,7 +584,7 @@ void AEFPStage::BuildIsland()
 		for (int32 J = 0; J < Seg; J++)
 		{
 			const float Theta = UE_TWO_PI * J / Seg;
-			const float R = D > 0.f ? IslandFlatM + D * CoastStretch(Theta) : FlatR;
+			const float R = D > 0.f ? Isle.FlatM + D * Beach * CoastStretch(Theta, Isle.Phase) : FlatR;
 			AddVert(R * FMath::Cos(Theta), BeachHeightM(D), R * FMath::Sin(Theta));
 		}
 		Rings++;
@@ -575,13 +598,13 @@ void AEFPStage::BuildIsland()
 		if (FVector::CrossProduct(V[C] - V[A], V[B] - V[A]).Z < 0.0) Swap(B, C);
 		T.Add(A); T.Add(B); T.Add(C);
 	};
-	auto Ring = [Seg](int32 K, int32 J) { return 1 + K * Seg + (J % Seg); };
+	auto Ring = [Seg](int32 Rk, int32 J) { return 1 + Rk * Seg + (J % Seg); };
 	for (int32 J = 0; J < Seg; J++) Tri(0, Ring(0, J), Ring(0, J + 1));
-	for (int32 K = 0; K + 1 < Rings; K++)
+	for (int32 Rk = 0; Rk + 1 < Rings; Rk++)
 		for (int32 J = 0; J < Seg; J++)
 		{
-			Tri(Ring(K, J), Ring(K + 1, J), Ring(K + 1, J + 1));
-			Tri(Ring(K, J), Ring(K + 1, J + 1), Ring(K, J + 1));
+			Tri(Ring(Rk, J), Ring(Rk + 1, J), Ring(Rk + 1, J + 1));
+			Tri(Ring(Rk, J), Ring(Rk + 1, J + 1), Ring(Rk, J + 1));
 		}
 
 	// Smooth normals from the faces round each vertex; tangents along world X (the sand's U).
@@ -597,7 +620,7 @@ void AEFPStage::BuildIsland()
 		Tan.Add(FProcMeshTangent((FVector::XAxisVector - N[I] * N[I].X).GetSafeNormal(UE_SMALL_NUMBER, FVector::XAxisVector), false));
 	}
 
-	UProceduralMeshComponent* Island = NewObject<UProceduralMeshComponent>(this, TEXT("Island"));
+	UProceduralMeshComponent* Island = NewObject<UProceduralMeshComponent>(this, *(TEXT("Island") + Sfx));
 	Island->SetupAttachment(RootComponent);
 	Island->bUseComplexAsSimpleCollision = true;
 	Island->CreateMeshSection_LinearColor(0, V, T, N, UV, Col, Tan, true);
@@ -625,11 +648,24 @@ void AEFPStage::BuildIsland()
 	UStaticMesh* PalmMesh = LoadObject<UStaticMesh>(nullptr, Palm);
 	UStaticMesh* BushMeshes[UE_ARRAY_COUNT(Bushes)];
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Bushes); I++) BushMeshes[I] = LoadObject<UStaticMesh>(nullptr, Bushes[I]);
+	// (A middle-sized island: three palms, a size smaller, just past its flat's edge on the far side from the front -
+	// the full ring drawn in stood in front of its building and crowded it.)
 	int32 Count = 0;
-	for (const FPalmAt& P : Palms)
+	int32 BackHalf = 0;
+	for (int32 Pk = 0; Pk < UE_ARRAY_COUNT(Palms); Pk++)
 	{
-		AddProp(FString::Printf(TEXT("Palm_%d"), Count + 1), PalmMesh, P.X, P.Z, P.Yaw, P.Scale, 0.1f, P.Tilt);
-		AddProp(FString::Printf(TEXT("Bush_Palm_%d"), Count + 1), BushMeshes[Count % 3], P.X + 1.8f, P.Z + 1.2f, P.Yaw * 2.f,
+		const FPalmAt& P = Palms[Pk];
+		float X = Isle.X + P.X * K, Z = Isle.Z + P.Z * K, Scale = P.Scale;
+		if (!bBig)
+		{
+			if (P.Z <= 0.f || BackHalf++ % 2 == 1) continue;
+			const FVector2D Out = FVector2D(P.X, P.Z).GetSafeNormal() * (Isle.FlatM + 1.f);
+			X = Isle.X + Out.X;
+			Z = Isle.Z + Out.Y;
+			Scale *= 0.75f;
+		}
+		AddProp(FString::Printf(TEXT("Palm_%d%s"), Count + 1, *Sfx), PalmMesh, X, Z, P.Yaw, Scale, 0.1f, P.Tilt);
+		AddProp(FString::Printf(TEXT("Bush_Palm_%d%s"), Count + 1, *Sfx), BushMeshes[Count % 3], X + 1.8f, Z + 1.2f, P.Yaw * 2.f,
 			1.f + 0.1f * (Count % 4), 0.05f);
 		Count++;
 	}
@@ -640,9 +676,16 @@ void AEFPStage::BuildIsland()
 		{ -34, 17, 250, 0.8f, 0.3f, false },
 	};
 	UStaticMesh* RockMeshes[2] = { LoadObject<UStaticMesh>(nullptr, RockA), LoadObject<UStaticMesh>(nullptr, RockB) };
+	// (at the waterline: 37 m out on the big island, the same way out along a smaller one's beach)
+	const float KR = (Isle.FlatM + 7.f * Beach) / (IslandFlatM + 7.f);
 	Count = 0;
 	for (const FRockAt& R : Rocks)
-		AddProp(FString::Printf(TEXT("Rock_%d"), ++Count), RockMeshes[R.bBoulder ? 1 : 0], R.X, R.Z, R.Yaw, R.Scale, R.Sink);
+	{
+		Count++;
+		AddProp(FString::Printf(TEXT("Rock_%d%s"), Count, *Sfx), RockMeshes[R.bBoulder ? 1 : 0], Isle.X + R.X * KR, Isle.Z + R.Z * KR, R.Yaw, R.Scale, R.Sink);
+	}
+	// (a few bushes on the open sand: the big island only - on a small one that sand is the work zone)
+	if (!bBig) return;
 	const FVector2D Scattered[] = { { -18, 4 }, { 16, -10 }, { 5, -19 }, { -9, 17 }, { 19, 12 }, { -15, -14 } };
 	Count = 0;
 	for (const FVector2D& B : Scattered)

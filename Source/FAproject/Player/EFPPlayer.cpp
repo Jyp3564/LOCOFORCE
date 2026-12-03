@@ -620,6 +620,7 @@ void AEFPPlayer::Launch()
 	LaunchTime = GetWorld()->GetTimeSeconds();
 	AimYaw = Heading.Rotation().Yaw;
 	AimPitch = T.GlideDefaultPitch;
+	DiveCam = 0.f;
 	// (no sound at the leap any more: the user, 2026-11-28 - it was the jump grunt and the rush)
 	OnLaunched.Broadcast();
 }
@@ -633,15 +634,18 @@ void AEFPPlayer::GlideStep(float Dt)
 	Heading = Heading.RotateAngleAxis(SteerInput.X * T.TurnRate * Dt, Up).GetSafeNormal();
 
 	float Gravity = bFlare ? T.FlareGravity : T.GlideGravity;
-	if (bDive) Gravity += T.DiveExtraGravity;
+	// (a dive first cuts what is left of the launch's climb)
+	if (bDive) Gravity += T.DiveExtraGravity + (VerticalSpeed > 0.f ? T.DiveClimbCut : 0.f);
 	const float MaxFall = bDive ? T.DiveMaxFallSpeed : T.MaxFallSpeed;
 	VerticalSpeed -= Gravity * Dt;
 	if (VerticalSpeed < -MaxFall)
 		VerticalSpeed = FMath::FInterpConstantTo(VerticalSpeed, -MaxFall, Dt, T.FallSpeedRecovery);
 
-	if (bDive) ForwardSpeed += T.DiveForwardAcceleration * Dt;
+	if (bDive) ForwardSpeed = FMath::Min(ForwardSpeed + T.DiveForwardAcceleration * Dt, FMath::Max(ForwardSpeed, T.DiveMaxForwardSpeed));
 	if (bFlare) ForwardSpeed = FMath::Max(T.MinForwardSpeed, ForwardSpeed - T.FlareForwardDeceleration * Dt);
-	ForwardSpeed = FMath::Min(ForwardSpeed, T.MaxForwardSpeed);
+	// (past the glide's top speed only in a dive; let go, it eases back down)
+	if (!bDive && ForwardSpeed > T.MaxForwardSpeed)
+		ForwardSpeed = FMath::FInterpConstantTo(ForwardSpeed, T.MaxForwardSpeed, Dt, T.DiveForwardAcceleration);
 
 	const FVector Delta = (Heading * ForwardSpeed + Up * VerticalSpeed) * (EFP::M * Dt);
 	const FVector Dir = Delta.GetSafeNormal();
@@ -835,6 +839,7 @@ void AEFPPlayer::ReleaseCut()
 	{
 		// The weight of it: a low thud under the slash, and the shake (the hit's own, moved here from the cut)
 		if (T.KatanaImpactVolume > 0.f) EFPSound::Play(this, EEFPSfx::KickHit, T.KatanaImpactVolume, T.KatanaImpactPitch);
+		if (T.KatanaImpactSubVolume > 0.f) EFPSound::Play(this, EEFPSfx::KickSub, T.KatanaImpactSubVolume, T.KickSubPitch);
 		if (UEFPTimeSubsystem* Time = UEFPTimeSubsystem::Get(this))
 		{
 			if (T.KatanaReleaseShake > 0.f) Time->Shake(T.KatanaReleaseShake);
@@ -1940,7 +1945,7 @@ void AEFPPlayer::UpdateModel(float Dt)
 	case EEFPPlayerState::Gliding:
 	{
 		// Lean into W/S: nose down for a dive, up for a flare.
-		Tilt = FMath::Lerp(Tilt, SteerInput.Y * T.MaxModelTilt, 1.f - FMath::Exp(-8.f * Dt));
+		Tilt = FMath::Lerp(Tilt, SteerInput.Y * (SteerInput.Y > 0.f ? T.DiveModelTilt : T.MaxModelTilt), 1.f - FMath::Exp(-8.f * Dt));
 		Facing = (Heading.Rotation() + FRotator(-Tilt, 0, 0)).Quaternion();
 		Pivot = GetBodyCenter();
 		PivotUp = T.BodyCenterHeight * EFP::M;
@@ -1978,7 +1983,7 @@ void AEFPPlayer::UpdateModel(float Dt)
 				Anim->Play(Clips.Dive, true, 0.2f, 1.f, true);
 				Anim->Play(Clips.Flare, true, 0.2f, 1.f, true);
 			}
-			Anim->SetShare(Clips.Dive, FMath::Max(0.f, Tilt / T.MaxModelTilt) * T.GlidePoseDiveShare);
+			Anim->SetShare(Clips.Dive, FMath::Clamp(Tilt / T.DiveModelTilt, 0.f, 1.f) * T.GlidePoseDiveShare);
 			Anim->SetShare(Clips.Flare, FMath::Max(0.f, -Tilt / T.MaxModelTilt) * T.GlidePoseFlareShare);
 		}
 		break;
@@ -2091,9 +2096,11 @@ void AEFPPlayer::UpdateCamera(float Dt)
 	case EEFPPlayerState::Gliding:
 	{
 		const FVector Aim = GetAimDirection();
-		Pos = Body - Aim * (6.0 * EFP::M) + Up * (2.0 * EFP::M);
+		// In a dive (W) the view widens and rises over the body: the trooper drops away under the reticle.
+		DiveCam = FMath::Lerp(DiveCam, SteerInput.Y > 0.5f ? 1.f : 0.f, 1.f - FMath::Exp(-T.DiveCamEase * Dt));
+		Pos = Body - Aim * (6.0 * EFP::M) + Up * ((2.0 + T.DiveCamRise * DiveCam) * EFP::M);
 		LookAt = Pos + Aim * EFP::M;
-		Fov = 75.f;
+		Fov = 75.f + T.DiveCamFov * DiveCam;
 		break;
 	}
 	case EEFPPlayerState::Kicking:

@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
+#include "Core/EFPAssets.h"
 #include "Tests/EFPTestWorld.h"
 #include "Core/EFPGrowth.h"
 #include "Core/EFPTuning.h"
@@ -36,6 +37,8 @@ namespace
 			Stage->Destroy();
 			Mode = World->SpawnActor<AEFPGameMode>();
 			Stage = Mode->GetStage();
+			// (as 무대 류, the kick: each character keeps her own weapon since 2026-12-03 and character 0 is 할머니, the katana)
+			Mode->PlayAs(EFPAssets::FindCharacter(TEXT("RyuPerf")));
 			Mode->GetTrooper()->bDriveCamera = true;
 		}
 
@@ -188,6 +191,12 @@ bool FEFPGrowthWeapons::RunTest(const FString&)
 	TestTrue(TEXT("the kick and the katana to start with"), R.Has(EEFPWeapon::Kick) && R.Has(EEFPWeapon::Katana) && R.NumOwned() == 2);
 	EEFPWeapon W = EEFPWeapon::Kick;
 	TestFalse(TEXT("no weapon left for a clear to give"), R.NextWeapon(W));
+	// (2026-12-03: the game keeps one, the character's - FEFPRun::OnlyWeapon)
+	{
+		FEFPRun One;
+		One.OnlyWeapon(EEFPWeapon::Katana);
+		TestTrue(TEXT("only the katana"), One.Has(EEFPWeapon::Katana) && !One.Has(EEFPWeapon::Kick) && One.NumOwned() == 1);
+	}
 	R.Coins = 99;
 	R.Levels[1] = 4;
 	R.Reset();
@@ -239,7 +248,8 @@ bool FEFPGrowthClear::RunTest(const FString&)
 	AEFPGameMode& M = *W.Mode;
 	W.Step(0.6f);
 	TestEqual(TEXT("a run starts on 1-1"), M.GetStageIndex(), 0);
-	TestTrue(TEXT("with both weapons, the kick picked"), M.GetRun().NumOwned() == 2 && M.HasWeaponSelect());
+	// (2026-12-03, the user: each character keeps her own weapon - 무대 류 the kick, nothing to pick)
+	TestTrue(TEXT("her own weapon only"), M.GetRun().NumOwned() == 1 && M.GetRun().Has(EEFPWeapon::Kick) && !M.HasWeaponSelect());
 	TestEqual(TEXT("in hand"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Kick);
 	const int32 Targets = W.Stage->RemainingTargets();
 	W.KillAll();
@@ -251,7 +261,7 @@ bool FEFPGrowthClear::RunTest(const FString&)
 	TestEqual(TEXT("three sorties left"), P.ForAttempts, 3 * 20);
 	TestEqual(TEXT("held"), M.GetRun().Coins, P.Total());
 	EEFPWeapon Got = EEFPWeapon::Kick;
-	TestTrue(TEXT("no weapon to get: the katana is had"), !M.GotWeapon(Got) && M.GetRun().Has(EEFPWeapon::Katana));
+	TestTrue(TEXT("no weapon from a clear"), !M.GotWeapon(Got) && !M.GetRun().Has(EEFPWeapon::Katana));
 	TestFalse(TEXT("no boss: no pick"), M.IsRewardPending());
 
 	// 강화: the camera to the deck, the anvil pops in
@@ -268,23 +278,20 @@ bool FEFPGrowthClear::RunTest(const FString&)
 	TestNearlyEqual(TEXT("the trooper's kick is stronger"), M.GetTrooper()->GetWeaponStats().KickPower, 105.f, 1e-3f);
 	TestNearlyEqual(TEXT("...and its shockwave wider"), M.GetTrooper()->GetWeaponStats().ShockRadius, 4.2f, 1e-4f);
 	M.PickUpgradeWeapon(EEFPWeapon::Katana);
-	TestEqual(TEXT("the katana in hand to upgrade"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
-	TestEqual(TEXT("sure"), (int32)M.Upgrade(true), (int32)EEFPUpgradeResult::Success);
-	M.PickUpgradeWeapon(EEFPWeapon::Kick);
-	M.Upgrade(true); // +2
+	TestEqual(TEXT("no katana to pick: the kick stays on the anvil"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Kick);
+	TestEqual(TEXT("sure +2"), (int32)M.Upgrade(true), (int32)EEFPUpgradeResult::Success);
 	M.ForceUpgradeRoll(0.97f);
 	TestEqual(TEXT("+3 fails on a bad roll"), (int32)M.Upgrade(false), (int32)EEFPUpgradeResult::Failed);
 	TestEqual(TEXT("down a level"), M.GetRun().Level(EEFPWeapon::Kick), 1);
-	TestEqual(TEXT("coins spent: 20 + 20 + 40 + 30"), M.GetRun().Coins, Coins - 110);
+	TestEqual(TEXT("coins spent: 20 + 40 + 30"), M.GetRun().Coins, Coins - 90);
 	TestNearlyEqual(TEXT("the trooper follows the drop"), M.GetTrooper()->GetWeaponStats().KickPower, 105.f, 1e-3f);
-	TestEqual(TEXT("the katana +1"), M.GetRun().Level(EEFPWeapon::Katana), 1);
 
 	// on: the next stage keeps it all
 	M.NextStage();
 	TestEqual(TEXT("1-2"), M.GetStageIndex(), 1);
-	TestTrue(TEXT("kept"), M.GetRun().Coins == Coins - 110 && M.GetRun().Has(EEFPWeapon::Katana) && M.GetRun().Level(EEFPWeapon::Kick) == 1);
+	TestTrue(TEXT("kept"), M.GetRun().Coins == Coins - 90 && M.GetRun().Level(EEFPWeapon::Kick) == 1);
 	TestNull(TEXT("the anvil gone"), M.GetForge());
-	TestTrue(TEXT("both weapons to pick from"), M.HasWeaponSelect());
+	TestFalse(TEXT("still nothing to pick"), M.HasWeaponSelect());
 	return true;
 }
 
@@ -294,9 +301,9 @@ bool FEFPGrowthRunEnds::RunTest(const FString&)
 	const FEFPTuning& T = FEFPTuning::Get();
 	FEFPRunWorld W;
 	AEFPGameMode& M = *W.Mode;
-	// A run part way along: the katana +3, coins; on 1-2 with one sortie (so one miss ends it)
+	// A run part way along with 할머니 (her katana, 2026-12-03): the katana +3, coins; on 1-2 with one sortie (so one miss ends it)
+	M.PlayAs(EFPAssets::FindCharacter(TEXT("Grandma")));
 	FEFPRun& R = M.EditRun();
-	R.Grant(EEFPWeapon::Katana);
 	R.Levels[1] = 3;
 	R.Coins = 250;
 	R.BonusAttempts = 1 - T.SoloAttempts;
@@ -390,7 +397,6 @@ bool FEFPGrowthBoss::RunTest(const FString&)
 	const FEFPTuning& T = FEFPTuning::Get();
 	FEFPRunWorld W;
 	AEFPGameMode& M = *W.Mode;
-	M.EditRun().Grant(EEFPWeapon::Katana);
 	M.LoadStage(4, true); // 1-5, the Demon Bull
 	W.Step(0.5f);
 	W.KillAll();
@@ -401,29 +407,33 @@ bool FEFPGrowthBoss::RunTest(const FString&)
 	TestFalse(TEXT("no 강화 before it"), M.CanUpgradeNow());
 	M.NextStage();
 	TestEqual(TEXT("nor going on"), M.GetStageIndex(), 4);
-	// 무기 강화 +1: then which weapon
-	M.ChooseReward(EEFPBossReward::Weapon);
-	TestTrue(TEXT("which weapon"), M.IsRewardPending() && M.IsRewardPickingWeapon());
-	M.CancelRewardWeapon();
-	TestFalse(TEXT("back to the three"), M.IsRewardPickingWeapon());
 	M.ChooseReward(EEFPBossReward::Attempt);
 	TestFalse(TEXT("taken"), M.IsRewardPending());
 	TestEqual(TEXT("four sorties a stage now"), M.GetRun().Attempts(), T.SoloAttempts + 1);
-	// 1-5 is the run's last stage (2026-12-01): its boss ends the run, nothing to upgrade for, Enter starts a new one
+	// 1-5 no longer ends the run (2026-12-03, the user: on to 1-10 after it): a stage clear, then 1-6
+	TestTrue(TEXT("not the last stage"), !M.IsLastStage() && M.GetResult() == AEFPGameMode::EResult::StageClear && !M.IsRunOver());
+	M.NextStage();
+	TestEqual(TEXT("on to 1-6"), M.GetStageIndex(), 5);
+	// 1-10 ends it, an ordinary stage: nothing to upgrade for, Enter starts a new run
+	M.LoadStage(9, true);
+	W.Step(0.5f);
+	W.KillAll();
+	W.KillAll(); // (the big one under the gate takes two blows)
+	if (!TestTrue(TEXT("1-10's result"), W.StepUntil(T.FinishSlowmoDuration + 3.f, [&] { return M.GetFlowState() == EEFPFlowState::Result; }))) return false;
 	TestTrue(TEXT("the run is cleared"), M.IsLastStage() && M.GetResult() == AEFPGameMode::EResult::RunCleared && M.IsRunOver());
+	TestFalse(TEXT("no pick after an ordinary stage"), M.IsRewardPending());
 	TestFalse(TEXT("no 강화 after the last"), M.CanUpgradeNow());
 	M.NextStage();
-	TestEqual(TEXT("1-1 again, not 2-1"), M.GetStageIndex(), 0);
+	TestEqual(TEXT("1-1 again"), M.GetStageIndex(), 0);
 	TestEqual(TEXT("a new run: three sorties"), M.GetAttemptsLeft(), T.SoloAttempts);
 
-	// once more, the weapon card
+	// once more, the weapon card: straight onto her own weapon (2026-12-03: no weapon to pick)
 	M.LoadStage(4, true);
 	W.Step(0.5f);
 	W.KillAll();
 	if (!TestTrue(TEXT("the result again"), W.StepUntil(T.FinishSlowmoDuration + 3.f, [&] { return M.GetFlowState() == EEFPFlowState::Result; }))) return false;
 	M.ChooseReward(EEFPBossReward::Weapon);
-	M.ChooseRewardWeapon(EEFPWeapon::Katana);
-	TestTrue(TEXT("the katana +1 for nothing"), !M.IsRewardPending() && M.GetRun().Level(EEFPWeapon::Katana) == 1);
+	TestTrue(TEXT("the kick +1 for nothing"), !M.IsRewardPending() && M.GetRun().Level(EEFPWeapon::Kick) == 1);
 	return true;
 }
 

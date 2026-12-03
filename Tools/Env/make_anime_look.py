@@ -495,16 +495,18 @@ g.finish(c, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
 # ---------------------------------------------------------------- sea
 SEA = "struct FSea\n{\n" + NOISE + r"""
-    // Water depth (m) over the region-1 island's sand: AEFPStage::IslandHeightM written again (flat 30 m round the
-    // centre, then the beach 1 in 5 past a coast that wobbles with CoastStretch), under the sea top at spec y -2.
-    // Spec x / z are Unreal y / x (EFP::ToUE).
-    float Depth(float2 wp, float2 c, out float th)
+    // Water depth (m) over an island's sand: AEFPStage::IslandHeightM written again (flat FlatM round its centre, then
+    // the beach 1 in 5 / beach scale past a coast that wobbles with CoastStretch, turned by phase), under the sea top at
+    // spec y -2. Spec x / z are Unreal y / x (EFP::ToUE). (2026-12-03: flat, beach and phase per island - the big
+    // one is 30, 1, 0 - for the stages on two middle-sized islands.)
+    float Depth(float2 wp, float2 c, float flat, float beach, float phase, out float th)
     {
         float sx = (wp.y - c.y) / 100.0, sz = (wp.x - c.x) / 100.0;
         float r = sqrt(sx * sx + sz * sz);
         th = atan2(sz, sx + 1e-4);   // (atan2(0, 0) is undefined on some GPUs)
-        float stretch = 1.0 + 0.35 * sin(3.0 * th + 0.7) + 0.2 * sin(5.0 * th + 2.1);
-        float d = max(r - 30.0, 0.0) / stretch;
+        float tp = th + phase;
+        float stretch = 1.0 + 0.35 * sin(3.0 * tp + 0.7) + 0.2 * sin(5.0 * tp + 2.1);
+        float d = max(r - flat, 0.0) / (max(beach, 0.05) * stretch);
         float hgt = d < 5.0 ? -0.02 * d * d : -0.5 - 0.2 * (d - 5.0);
         return -2.0 - max(hgt, -7.5);
     }
@@ -534,7 +536,13 @@ col = lerp(col, GlintColor.rgb, glint);
 if (IslandOn > 0.5)
 {
     float th;
-    float dep = S.Depth(WP.xy, IslandCenter.xy, th);
+    float dep = S.Depth(WP.xy, IslandCenter.xy, IslandFlat, IslandBeach, IslandPhase, th);
+    if (Island2On > 0.5)
+    {
+        float th2;
+        float dep2 = S.Depth(WP.xy, Island2Center.xy, Island2Flat, Island2Beach, Island2Phase, th2);
+        if (dep2 < dep) { dep = dep2; th = th2; }
+    }
     float fn = S.Noise(WP.xy / 120.0 + float2(0.2 * t, 0.0)) - 0.5;
     col = lerp(col, ShallowColor.rgb, (1.0 - smoothstep(0.0, ShallowDepth, dep)) * 0.9);
     float swash = 0.5 + 0.5 * sin(t * FoamSpeed + th * 9.0 + fn * 3.0);
@@ -569,6 +577,14 @@ c = g.custom("EFP anime sea", SEA, unreal.CustomMaterialOutputType.CMOT_FLOAT3, 
     # set per stage by AEFPToonLook (only region 1 has the island)
     ("IslandOn", g.scalar("IslandOn", 1.0, "Shore")),
     ("IslandCenter", g.vector("IslandCenter", (0.0, 0.0, 0.0), "Shore")),
+    ("IslandFlat", g.scalar("IslandFlat", 30.0, "Shore")),
+    ("IslandBeach", g.scalar("IslandBeach", 1.0, "Shore")),
+    ("IslandPhase", g.scalar("IslandPhase", 0.0, "Shore")),
+    ("Island2On", g.scalar("Island2On", 0.0, "Shore")),
+    ("Island2Center", g.vector("Island2Center", (0.0, 0.0, 0.0), "Shore")),
+    ("Island2Flat", g.scalar("Island2Flat", 30.0, "Shore")),
+    ("Island2Beach", g.scalar("Island2Beach", 1.0, "Shore")),
+    ("Island2Phase", g.scalar("Island2Phase", 0.0, "Shore")),
     ("ShallowColor", g.vector("ShallowColor", (0.18, 0.7, 0.9), "Shore")),
     ("ShallowDepth", g.scalar("ShallowDepth", 3.0, "Shore")),
     ("FoamColor", g.vector("FoamColor", (0.92, 0.97, 1.0), "Shore")),

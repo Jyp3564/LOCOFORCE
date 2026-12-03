@@ -111,9 +111,22 @@ struct FEFPStaticDef
 	bool bCollision = true;
 };
 
+/**
+ * A sand island (spec m): flat FlatM round (X, Z), then a beach down into the sea BeachScale times as steep-and-short
+ * as the big one's (1: AEFPStage::IslandHeightM's), its coast's wobble turned by Phase (rad).
+ */
+struct FEFPIslandDef
+{
+	float X = 0.f;
+	float Z = 0.f;
+	float FlatM = 30.f;
+	float BeachScale = 1.f;
+	float Phase = 0.f;
+};
+
 struct FEFPStageDef
 {
-	/** "1-1" .. "2-5". Also the save key. */
+	/** "1-1" .. "1-10". Also the save key. (Region 2, the harbour, 2-1..2-5, taken out 2026-12-03 at the user's word.) */
 	FString Code;
 	FString DisplayName;
 	int32 Region = 1;
@@ -125,14 +138,9 @@ struct FEFPStageDef
 	int32 MinMoves = 1;
 	/** Paint a work-zone border on the quay around everything in the stage (no collision): frames what to aim at. */
 	bool bZone = false;
-	/**
-	 * Region 2 ground (spec m): the front quay's water edge (z), and a pier out from it into the water (half width in
-	 * x and the end's z; no pier while PierHalfWidth is 0). Beyond is the sea, top y -2: a body pushed off goes in.
-	 * (The spec's harbour had its edge at z 4.5; v2's work zones need the quay to reach 8 m out.)
-	 */
-	float QuayEdgeZ = 8.f;
-	float PierHalfWidth = 0.f;
-	float PierEndZ = 0.f;
+	/** The sand islands it stands on (2026-12-03, the user: two middle-sized islands as well as the one big one); none:
+	 *  the one big island round the anchor (AEFPStage::IslandFlatM). Each gets its own work zone. */
+	TArray<FEFPIslandDef> Islands;
 	/**
 	 * The structure turns to face the train while scouting and holds still from the sortie on (1-5's kaiju, v2): its
 	 * statics, weak points and movers turn about the anchor, so the chest is always towards the trooper.

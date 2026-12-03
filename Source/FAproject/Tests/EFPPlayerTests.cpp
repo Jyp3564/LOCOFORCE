@@ -62,7 +62,8 @@ bool FEFPRailShape::RunTest(const FString&)
 	const float Len = AEFPLaunchRail::FlatLengthM + AEFPLaunchRail::CurveLengthM;
 	TestNearlyEqual(TEXT("flat run"), AEFPLaunchRail::ProfileM(AEFPLaunchRail::FlatLengthM), 0.f, 1e-4f);
 	TestNearlyEqual(TEXT("lip rise"), AEFPLaunchRail::ProfileM(Len), AEFPLaunchRail::LipRiseM, 1e-3f);
-	TestNearlyEqual(TEXT("take-off slope"), AEFPLaunchRail::SlopeAt(Len), FMath::Tan(FMath::DegreesToRadians(20.f)), 1e-3f);
+	TestNearlyEqual(TEXT("take-off slope"), AEFPLaunchRail::SlopeAt(Len), FMath::Tan(FMath::DegreesToRadians(AEFPLaunchRail::TakeoffDeg)), 1e-3f);
+	TestNearlyEqual(TEXT("the lip leaves at the launch angle"), AEFPLaunchRail::TakeoffDeg, FEFPTuning::Get().LaunchPitch, 1e-3f);
 	float Last = 0.f;
 	for (float S = 0.f; S <= Len; S += 0.25f)
 	{
@@ -219,7 +220,7 @@ bool FEFPPerfectStart::RunTest(const FString&)
 	if (!TestTrue(TEXT("leaves the lip"), W.StepUntil(4.f, [&] { return W.Trooper->GetState() == EEFPPlayerState::Gliding; }))) return false;
 	TestEqual(TEXT("launched once"), Launches, 1);
 	const float V = FEFPTuning::Get().LaunchSpeeds[2];
-	TestNearlyEqual(TEXT("launch forward"), W.Trooper->GetForwardSpeedMS(), V * FMath::Cos(FMath::DegreesToRadians(20.f)), 0.3f);
+	TestNearlyEqual(TEXT("launch forward"), W.Trooper->GetForwardSpeedMS(), V * FMath::Cos(FMath::DegreesToRadians(FEFPTuning::Get().LaunchPitch)), 0.3f);
 	TestTrue(TEXT("launched at the lip"), W.Trooper->GetFeet().Equals(W.Rail->GetPadEnd(), 60.0));
 	// Gliding hands-off for a moment: it keeps going toward the island.
 	const double X0 = W.Trooper->GetFeet().X;
@@ -262,7 +263,9 @@ bool FEFPSpaceStartsTheSwing::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPHandsOffGlide, "EFP.Player.HandsOffGlideCrossesTheStructureHigh", PlayFlags)
 bool FEFPHandsOffGlide::RunTest(const FString&)
 {
-	// Spec (measured in Unity): hands off, about 68 m up 50 m before the structure and about 45 m over it.
+	// Hands off: about 50 m up 50 m before the structure and about 19 m over it. (Unity's spec measured 68 / 45 at the old
+	// 20° launch; at 10°, 2026-12-03, it comes in lower - the user kept it: "높이는 변경한 것이 더 나은 것 같음. 뭔가 한번에
+	// 여러개를 깨고 싶을 때 좋다".)
 	FEFPPlayWorld W(0);
 	W.Trooper->BeginReady();
 	// Off with a plain (Normal) start, then the ride: about 3.5 s to the lip.
@@ -274,8 +277,8 @@ bool FEFPHandsOffGlide::RunTest(const FString&)
 	const float Over = W.Trooper->GetAltitudeM();
 	AddInfo(FString::Printf(TEXT("Normal start, hands off: %.1f m at 50 m out, %.1f m over the structure"), At50, Over));
 	TestEqual(TEXT("still gliding over the structure"), (int32)W.Trooper->GetState(), (int32)EEFPPlayerState::Gliding);
-	TestTrue(TEXT("≈ 68 m at 50 m out"), FMath::Abs(At50 - 68.f) < 6.f);
-	TestTrue(TEXT("≈ 45 m over the structure"), FMath::Abs(Over - 45.f) < 6.f);
+	TestTrue(TEXT("≈ 50 m at 50 m out"), FMath::Abs(At50 - 50.f) < 6.f);
+	TestTrue(TEXT("≈ 19 m over the structure"), FMath::Abs(Over - 19.f) < 6.f);
 	return true;
 }
 
@@ -633,70 +636,54 @@ bool FEFPSolve1_4Gate::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPSolve2_1Kick, "EFP.Player.Solve2_1KickedStoneRoofDropsBothStoreys", PlayFlags)
-bool FEFPSolve2_1Kick::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPSolveLaterStages, "EFP.Player.Solve1_6To1_10ABuildingAMove", PlayFlags)
+bool FEFPSolveLaterStages::RunTest(const FString&)
 {
-	// The katana's lesson has a kick way round it (the doc's open point): the ground floor's stone roof, side on (90).
-	SolveLines(*this, 5, { { 0.f, 30.f, FVector(-0.05f, 3.15f, 0) }, { 90.f, 30.f, FVector(0, 2.9f, -0.05f) } });
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPSolve2_2Chain, "EFP.Player.Solve2_2AnyTankSetsOffAllFour", PlayFlags)
-bool FEFPSolve2_2Chain::RunTest(const FString&)
-{
-	// The top tank from 0° and 90°: four go off, the rack's three storeys and the pump house break, everyone dies.
-	SolveLines(*this, 6, { { 0.f, 30.f, FVector(0.8f, 11.15f, 0) }, { 90.f, 22.f, FVector(1.85f, 11.65f, -0.05f) } });
-	// The bottom one lit straight (it can't be seen past the rack, but any tank does it): each goes off where it stood.
-	FEFPPlayWorld W(6);
-	W.Step(0.6f);
-	TMap<FString, FVector> Start;
-	for (AEFPDamageableBody* B : W.Stage->GetBodies())
-		if (AEFPExplosive* E = Cast<AEFPExplosive>(B)) Start.Add(E->GetActorNameOrLabel(), E->GetActorLocation());
-	int32 Booms = 0;
-	W.Stage->OnExplosion.AddLambda([&](AEFPExplosive* E)
+	// 2026-12-03 (the user: after the boss on to 1-10, two or more of the buildings already made a stage, some on two
+	// middle-sized islands): each building falls to its key from the stage it came from - 1-1's two pillars in a line,
+	// 1-2's banded first floor, 1-3's two piers, 1-4's two gate posts - one Normal kick after another, nearer first,
+	// from 0° unless a row lines up: everyone is down by the last.
+	struct FCase { int32 Stage; TArray<FLine> Moves; EGaugeGrade Grade; };
+	const FCase Cases[] = {
+		{ 5, { { 0.f, 12.f, FVector(-15.5f, 1.65f, 0) }, { 0.f, 20.f, FVector(14.f, 2.5f, 0) } }, EGaugeGrade::Normal },
+		{ 6, { { 0.f, 12.f, FVector(-4.55f, 1.9f, -6.5f) }, { 0.f, 16.f, FVector(-2.f, 2.9f, 6.5f) } }, EGaugeGrade::Normal },
+		// (1-8: from across the row a kick a tower; along it a Good kick takes all three floors, 120)
+		{ 7, { { 0.f, 20.f, FVector(-7.f, 2.5f, 0) }, { 0.f, 20.f, FVector(0, 2.5f, 0) }, { 0.f, 20.f, FVector(7.f, 2.5f, 0) } }, EGaugeGrade::Normal },
+		{ 7, { { 90.f, 0.f, FVector(0, 3.2f, 0) } }, EGaugeGrade::Good },
+		{ 8, { { 0.f, 12.f, FVector(-17.55f, 1.9f, -7.f) }, { 0.f, 16.f, FVector(11.f, 2.9f, 7.f) } }, EGaugeGrade::Normal },
+		// (1-10: the gate, then its two towers along their row)
+		{ 9, { { 0.f, 16.f, FVector(-2.f, 2.9f, -3.5f) }, { 90.f, 0.f, FVector(0, 3.2f, 5.f) } }, EGaugeGrade::Normal },
+	};
+	for (const FCase& C : Cases)
 	{
-		Booms++;
-		const FVector* From = Start.Find(E->GetActorNameOrLabel());
-		const double Moved = From ? (E->GetActorLocation() - *From).Size() / EFP::M : -1.0;
-		TestTrue(FString::Printf(TEXT("%s went off where it stood (%.2f m off)"), *E->GetActorNameOrLabel(), Moved), Moved >= 0.0 && Moved < 0.3);
-	});
-	for (AEFPDamageableBody* B : TArray<TObjectPtr<AEFPDamageableBody>>(W.Stage->GetBodies()))
-		if (AEFPExplosive* E = Cast<AEFPExplosive>(B); E && E->GetActorNameOrLabel() == TEXT("Tank_1")) E->ReceiveKick(100.f, FVector::ForwardVector);
-	W.Step(6.f);
-	TestEqual(TEXT("the bottom tank: all four went off"), Booms, 4);
-	TestEqual(TEXT("the bottom tank: nobody left"), Standing(W.Stage), 0);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPSolve2_3Crane, "EFP.Player.Solve2_3TwoLegsDropTheCabOnTheBig", PlayFlags)
-bool FEFPSolve2_3Crane::RunTest(const FString&)
-{
-	// Two legs in a line over the big one's head from 0° and 90°: the crane comes down, the cab on the big one.
-	SolveLines(*this, 7, { { 0.f, 16.f, FVector(-1.45f, 4.15f, 0) }, { 90.f, 16.f, FVector(0, 4.15f, -1.45f) } }, 9.f);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPSolve2_4Floor, "EFP.Player.Solve2_4FirstFloorDropsBothRooms", PlayFlags)
-bool FEFPSolve2_4Floor::RunTest(const FString&)
-{
-	// Through the first room's glass into its wooden floor (55) from 0° and 90°: both rooms drop 7 m.
-	SolveLines(*this, 8, { { 0.f, 30.f, FVector(-0.05f, 6.15f, 0) }, { 90.f, 30.f, FVector(0, 6.15f, 0.2f) } });
-	// Down through the roof between the grunts: glass (15), floor 2 (40), floor 1 (40) = 95.
-	SolveLines(*this, 8, { { 0.f, 80.f, FVector(0, 9.9f, 0) } });
+		const FString Code = EFPStages::Get(C.Stage).Code;
+		FEFPPlayWorld W(C.Stage);
+		W.Step(0.6f);
+		FString Trace;
+		for (const FLine& L : C.Moves)
+		{
+			KickDown(W, L, C.Grade);
+			W.Step(9.f);
+			Trace += FString::Printf(TEXT(" | %s -> %d left"), *LineName(L), W.Stage->RemainingTargets());
+		}
+		TArray<FString> Left;
+		for (const AEFPDamageableBody* B : W.Stage->GetBodies())
+			if (const AEFPTarget* T = Cast<AEFPTarget>(B); T && !T->IsBroken()) Left.Add(T->GetActorNameOrLabel());
+		AddInfo(FString::Printf(TEXT("%s (%d moves):%s; left %s"), *Code, C.Moves.Num(), *Trace, Left.Num() ? *FString::Join(Left, TEXT(",")) : TEXT("none")));
+		TestEqual(*FString::Printf(TEXT("%s: everyone down in %d moves%s"), *Code, C.Moves.Num(), *Trace), Left.Num(), 0);
+	}
 	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPSolveSideTowers, "EFP.Player.SolveThreeBuildingsInTwoMoves", PlayFlags)
 bool FEFPSolveSideTowers::RunTest(const FString&)
 {
-	// 2026-11-26 (the user: three or more buildings from 1-3 on): 1-3..2-4 stand a stilt tower in front of the main
+	// 2026-11-26 (the user: three or more buildings from 1-3 on): 1-3 and 1-4 stand a stilt tower in front of the main
 	// building and one behind. Two Normal moves from 0°: the main key's handoff line, then flat along z through the
 	// middle (x 0, 3.2 m up) - the two towers' banded floors, 80 - and everyone is down.
 	struct FCase { int32 Stage; FLine Main; };
 	const FCase Cases[] = {
 		{ 2, { 0.f, 12.f, FVector(-4.55f, 1.9f, 0) } }, { 3, { 0.f, 16.f, FVector(-2, 2.9f, 0) } },
-		{ 5, { 0.f, 30.f, FVector(-0.05f, 3.15f, 0) } }, { 6, { 0.f, 30.f, FVector(0.8f, 11.15f, 0) } },
-		{ 7, { 0.f, 16.f, FVector(-1.45f, 4.15f, 0) } }, { 8, { 0.f, 30.f, FVector(-0.05f, 6.15f, 0) } },
 	};
 	for (const FCase& C : Cases)
 	{
@@ -845,38 +832,6 @@ bool FEFPSolve1_5Closed::RunTest(const FString&)
 	TestTrue(TEXT("and the demon is down"), Boss->IsDown());
 	return true;
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPSolve2_5, "EFP.Player.Solve2_5BridgeFromTheFrontHullFromBehind", PlayFlags)
-bool FEFPSolve2_5::RunTest(const FString&)
-{
-	// 2-5 강습 상륙함: from the 0° window the bridge's two weak points in one level line through its glass (15 + 50 + 50 =
-	// 115: Good from 40 m); from the 180° window the hull's, through the gap behind its plate (since 11-27 a kick needs
-	// 240 to break stone, so even Perfect waits for the gap).
-	for (const EGaugeGrade G : { EGaugeGrade::Perfect, EGaugeGrade::Normal })
-	{
-		FEFPPlayWorld W(9);
-		W.Step(0.6f);
-		const TCHAR* What = G == EGaugeGrade::Perfect ? TEXT("Perfect") : TEXT("Normal");
-		W.Trooper->DebugKickFrom(W.Stage->SpecToWorld(FVector(6, 9.2f, -6)), FVector::ForwardVector, EGaugeGrade::Good, 1.f);
-		W.Step(1.5f);
-		TestEqual(*FString::Printf(TEXT("%s run: the bridge's two in one line"), What), Standing(W.Stage), 1);
-		AActor* Hull = FindBody(W.Stage, TEXT("WeakPoint_Hull"));
-		const AEFPBlock* Plate = Cast<AEFPBlock>(FindBody(W.Stage, TEXT("Armor_Hull")));
-		if (!TestNotNull(TEXT("hull weak point"), Hull) || !TestNotNull(TEXT("hull plate"), Plate)) return false;
-		const FVector In(0, 0, -1), At = ToSpec(W.Stage, Hull->GetActorLocation()), Start = At - In * 12.f;
-		TestTrue(TEXT("the hull gap comes"), WaitPlateClear(W, Plate, Start, In));
-		W.Trooper->DebugKickFrom(W.Stage->SpecToWorld(Start), SpecDir(W.Stage, In), G, 1.f);
-		W.Step(1.5f);
-		TestEqual(*FString::Printf(TEXT("%s: the hull weak point from behind"), What), Standing(W.Stage), 0);
-	}
-	// Normal on the bridge line (100) gets one of the two, not both.
-	FEFPPlayWorld W(9);
-	W.Step(0.6f);
-	W.Trooper->DebugKickFrom(W.Stage->SpecToWorld(FVector(6, 9.2f, -6)), FVector::ForwardVector, EGaugeGrade::Normal, 1.f);
-	W.Step(1.5f);
-	TestEqual(TEXT("Normal on the bridge: one of the two"), Standing(W.Stage), 2);
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPGlideContactEnds, "EFP.Player.GlidingIntoTheStructureEndsTheAttempt", PlayFlags)
 bool FEFPGlideContactEnds::RunTest(const FString&)
 {
@@ -916,7 +871,7 @@ bool FEFPHitstopPause::RunTest(const FString&)
 }
 
 // The hit by the grade (2026-11-25, docs/타격감보고서.md 1순위): the same kick holds the world longer the better the
-// gauge (KickHitstop), and only Perfect plays the low drop under the boom (KickSub). The pause is presentation only:
+// gauge (KickHitstop), and the low drop under the boom (KickSub) plays at every grade with a KickSubVolume (Perfect alone until 2026-12-03). The pause is presentation only:
 // where the kick goes and what it breaks are the grade's power alone.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPHitstopByGrade, "EFP.Player.KickHitFeelsStrongerTheBetterTheGrade", PlayFlags)
 bool FEFPHitstopByGrade::RunTest(const FString&)
@@ -938,8 +893,8 @@ bool FEFPHitstopByGrade::RunTest(const FString&)
 		// The first hold, in real time (one 0.02 s frame each).
 		while (W.World->IsPaused() && Held[(int32)G] < 1.f) { W.Frame(); Held[(int32)G] += 0.02f; }
 		TestNearlyEqual(*FString::Printf(TEXT("grade %d holds about its KickHitstop"), (int32)G), Held[(int32)G], T.KickHitstop[(int32)G], 0.021f);
-		TestEqual(*FString::Printf(TEXT("grade %d: low drop only on Perfect"), (int32)G),
-			EFPSound::PlayCount(EEFPSfx::KickSub) - SubsBefore, G == EGaugeGrade::Perfect ? 1 : 0);
+		TestEqual(*FString::Printf(TEXT("grade %d: the low drop under every grade (2026-12-03)"), (int32)G),
+			EFPSound::PlayCount(EEFPSfx::KickSub) - SubsBefore, T.KickSubVolume[(int32)G] > 0.f ? 1 : 0);
 		Rumble[(int32)G] = Time->PeakRumbleIntensity;
 		TestEqual(*FString::Printf(TEXT("grade %d: impact frame at the hit only on Good and Perfect"), (int32)G),
 			W.Trooper->GetKick()->GetHitBlasts(), G == EGaugeGrade::Normal ? 0 : 1);

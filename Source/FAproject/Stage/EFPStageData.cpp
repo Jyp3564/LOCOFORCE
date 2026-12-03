@@ -154,6 +154,125 @@ namespace
 			L.To = Top + (Top - Foot).GetSafeNormal() * 0.35f; // (a little proud of the deck, to step off)
 			L.Width = 0.55f;
 		}
+
+		// ----- The region's building prefabs, placed anywhere (2026-12-03, the user: 1-6..1-10 out of the buildings
+		// already made, two or more a stage). Each builds what its stage first had - 1-1's hideout, 1-2's watchtower,
+		// 1-3's stone bridge, 1-4's stone gate - round (Cx, Cz), its blocks' and targets' names prefixed with P (none
+		// in the stage it came from, so those stages are what they were). -----
+
+		/** 1-1's three hideouts stacked: four banded wood pillars (two in a line, 80, drop it all), the wood slab, two
+		 *  post-and-beam storeys (decks at 7.7 and 10.4 m), ladders up the back. Blocks only: HideoutGuards puts its three. */
+		void Hideout(const FString& P, float Cx, float Cz)
+		{
+			Four(P + TEXT("Pillar_Wood"), Cx, Cz, 1.5f, 1.5f, 2, FVector(1, 4, 1), true);
+			Block(*(P + TEXT("Slab_Wood")), EM::Wood, FVector(Cx, 4.25f, Cz), FVector(5, 0.5f, 5));
+			Four(P + TEXT("Post_F2"), Cx, Cz, 1.2f, 1.2f, 5.75f, FVector(0.8f, 2.5f, 0.8f));
+			Girders(P + TEXT("Girder_F2"), Cx, Cz, 1.2f, 7.175f, 4.2f, 0.35f, 0.6f);
+			Block(*(P + TEXT("Roof_F2")), EM::Wood, FVector(Cx, 7.525f, Cz), FVector(3.4f, 0.35f, 3.4f));
+			Four(P + TEXT("Post_F3"), Cx, Cz, 0.95f, 0.95f, 8.75f, FVector(0.6f, 2.1f, 0.6f));
+			Girders(P + TEXT("Girder_F3"), Cx, Cz, 0.95f, 9.95f, 3.4f, 0.3f, 0.45f);
+			Block(*(P + TEXT("Roof_F3")), EM::Wood, FVector(Cx, 10.25f, Cz), FVector(2.7f, 0.3f, 2.7f));
+			Ladder(*(P + TEXT("Slab_Wood")), 2, 0.f, 0.f, 1.1f);
+			Ladder(*(P + TEXT("Roof_F2")), 2, -0.9f, 4.5f, 0.6f);
+			Ladder(*(P + TEXT("Roof_F3")), 2, 0.7f, 7.7f, 0.25f);
+		}
+		void HideoutGuards(const FString& P, float Cx, float Cz)
+		{
+			Target(*(P + TEXT("Target_A")), TK::Grunt, FVector(Cx - 1.9f, 4.5f, Cz));
+			Target(*(P + TEXT("Target_F2")), TK::Grunt, FVector(Cx, 7.7f, Cz));
+			Target(*(P + TEXT("Target_Top")), TK::Grunt, FVector(Cx, 10.4f, Cz));
+		}
+
+		/**
+		 * 1-2's stilt watchtower (Side "W" / "E" names it): four lashed-log legs, the banded first floor (40) at 3.2 m,
+		 * a post-and-beam storey, girders along z. Tall: a second floor and a glass deck on top (8.55 m), three guards;
+		 * else the glass deck on the first storey, two. Turn (+1 / -1) mirrors where the guards and ladders stand.
+		 */
+		void Watchtower(const FString& P, const TCHAR* Side, float X, float Z, float Turn, bool bTall)
+		{
+			const auto Name = [&](const TCHAR* What) { return FString::Printf(TEXT("%s%s_%s"), *P, What, Side); };
+			const auto Guard = [&](const TCHAR* Where) { return FString::Printf(TEXT("%sTarget_%s_%s"), *P, Side, Where); };
+			const int32 Away = Turn > 0.f ? 3 : 2, Toward = Turn > 0.f ? 2 : 3; // (the ladder sides: -z / +z)
+			Four(Name(TEXT("Leg")), X, Z, 1.5f, 1.5f, 1.5f, FVector(0.9f, 3, 0.9f));
+			Key(*Name(TEXT("Floor1")), EM::Wood, FVector(X, 3.2f, Z), FVector(4.6f, 0.4f, 4.6f));
+			Four(Name(TEXT("Post")), X, Z, 1.3f, 1.3f, 4.55f, FVector(0.6f, 2.3f, 0.6f));
+			Girders(Name(TEXT("Girder1")), X, Z, 1.3f, 5.85f, 4.4f, 0.3f, 0.45f, true);
+			Ladder(*Name(TEXT("Floor1")), Away, 0.f, 0.f, 0.9f);
+			// (two towers mirror their targets across the row so neither side of it is empty)
+			Target(*Guard(TEXT("Floor1")), TK::Grunt, FVector(X, 3.4f, Z + 1.6f * Turn));
+			if (bTall)
+			{
+				Block(*Name(TEXT("Floor2")), EM::Wood, FVector(X, 6.2f, Z), FVector(3.8f, 0.4f, 3.8f));
+				Four(Name(TEXT("PostTop")), X, Z, 1.f, 1.f, 7.25f, FVector(0.5f, 1.7f, 0.5f));
+				Girders(Name(TEXT("Girder2")), X, Z, 1.f, 8.25f, 3.8f, 0.3f, 0.4f, true);
+				Block(*Name(TEXT("Deck")), EM::Glass, FVector(X, 8.55f, Z), FVector(3.2f, 0.3f, 3.2f));
+				Ladder(*Name(TEXT("Floor2")), Away, -0.6f, 3.4f, 0.3f);
+				Ladder(*Name(TEXT("Deck")), Toward, 0.f, 6.4f, 0.2f);
+				Target(*Guard(TEXT("Floor2")), TK::Grunt, FVector(X, 6.4f, Z - 0.9f * Turn));
+				Target(*Guard(TEXT("Top")), TK::Grunt, FVector(X, 8.7f, Z + 0.6f * Turn));
+			}
+			else
+			{
+				Block(*Name(TEXT("Deck")), EM::Glass, FVector(X, 6.15f, Z), FVector(3.8f, 0.3f, 3.8f));
+				Ladder(*Name(TEXT("Deck")), Away, 0.6f, 3.4f, 0.3f);
+				Target(*Guard(TEXT("Top")), TK::Exposed, FVector(X, 6.3f, Z + 0.6f * Turn));
+			}
+		}
+
+		/**
+		 * 1-3's stone bridge along x: four banded wood piers at x ±4.5, z ±1.2 (two in a line, 80), a wooden stringer
+		 * under each row (a level kick down one drops that side), the stone deck (10.6 × 3.6 m, 4.3 m up), a two-storey
+		 * watchtower in its middle with the armoured one on its roof 9.8 m up, a guard hut either end. Four guards.
+		 */
+		void Bridge(const FString& P, float Cx, float Cz)
+		{
+			for (float X : { -4.5f, 4.5f })
+				for (float Z : { -1.2f, 1.2f })
+					Key(*FString::Printf(TEXT("%sPier_%s%s"), *P, X < 0 ? TEXT("L") : TEXT("R"), Z < 0 ? TEXT("F") : TEXT("B")),
+						EM::Wood, FVector(Cx + X, 1.8f, Cz + Z), FVector(1, 3.6f, 1));
+			for (float Z : { -1.2f, 1.2f })
+				Key(*FString::Printf(TEXT("%sStringer_%s"), *P, Z < 0 ? TEXT("F") : TEXT("B")), EM::Wood, FVector(Cx, 3.8f, Cz + Z), FVector(10.6f, 0.4f, 0.6f));
+			Block(*(P + TEXT("Bridge_Stone")), EM::Stone, FVector(Cx, 4.3f, Cz), FVector(10.6f, 0.6f, 3.6f));
+			const float TowerFloor = Storey(P + TEXT("Tower"), Cx, Cz, 4.6f, 1.2f, 1.2f, 0.6f, 2.1f, FVector(3, 0.3f, 3));
+			Storey(P + TEXT("Tower_Up"), Cx, Cz, TowerFloor, 1.f, 1.f, 0.5f, 1.9f, FVector(2.6f, 0.3f, 2.6f));
+			Hut(P + TEXT("Hut_W"), Cx - 3.4f, Cz, 4.6f);
+			Hut(P + TEXT("Hut_E"), Cx + 3.4f, Cz, 4.6f);
+			Ladder(*(P + TEXT("Bridge_Stone")), 0, 0.f, 0.f, 1.f);
+			Ladder(*(P + TEXT("Tower_Deck")), 3, 0.f, 4.6f, 0.2f);
+			Ladder(*(P + TEXT("Tower_Up_Deck")), 2, 0.6f, 7.3f, 0.1f);
+			Ladder(*(P + TEXT("Hut_E_Roof")), 3, 0.f, 4.6f, 0.5f);
+			Target(*(P + TEXT("Target_Armored")), TK::Armored, FVector(Cx, 9.8f, Cz));
+			Target(*(P + TEXT("Target_Hut_W")), TK::Grunt, FVector(Cx - 3.4f, 4.6f, Cz));
+			Target(*(P + TEXT("Target_Hut_E")), TK::Grunt, FVector(Cx + 3.4f, 4.6f, Cz));
+			Target(*(P + TEXT("Target_Roof_E")), TK::Grunt, FVector(Cx + 3.4f, 6.7f, Cz));
+		}
+
+		/**
+		 * 1-4's stone gate: four banded wood gate posts at x ±1.8, z ±1.2, 5.6 m (two in a line, 80), the rock-filled
+		 * stone lintel (8 m) on them, a two-storey watchtower on it (its lower deck stone), the big one standing in the
+		 * gateway underneath - the lintel comes down on it. Three: the big one, the gate guard, the top guard.
+		 */
+		void Gate(const FString& P, float Cx, float Cz)
+		{
+			for (float X : { -1.8f, 1.8f })
+				for (float Z : { -1.2f, 1.2f })
+					Key(*FString::Printf(TEXT("%sGate_Post_%s%s"), *P, X < 0 ? TEXT("L") : TEXT("R"), Z < 0 ? TEXT("F") : TEXT("B")),
+						EM::Wood, FVector(Cx + X, 2.8f, Cz + Z), FVector(1, 5.6f, 1));
+			Block(*(P + TEXT("Lintel_Stone")), EM::Stone, FVector(Cx, 6.1f, Cz), FVector(8, 1, 3.4f));
+			const float WatchFloor = Storey(P + TEXT("Watch"), Cx, Cz, 6.6f, 1.4f, 1.f, 0.6f, 2.1f, FVector(3.4f, 0.3f, 2.6f));
+			// (2026-11-27, the user: region 1 wood first, stone a little more from 1-3 to the boss - the watchtower's
+			// lower deck is stone too, two stone pieces with the lintel; the keys are still the wooden gate posts)
+			const FString WatchDeck = P + TEXT("Watch_Deck");
+			if (FEFPBlockDef* Deck = S.Blocks.FindByPredicate([&WatchDeck](const FEFPBlockDef& D) { return D.Name == WatchDeck; }))
+				Deck->Material = EM::Stone;
+			Storey(P + TEXT("Top"), Cx, Cz, WatchFloor, 1.f, 1.f, 0.45f, 1.8f, FVector(2.5f, 0.25f, 2.4f), 0.25f);
+			Ladder(*(P + TEXT("Lintel_Stone")), 2, 1.9f, 0.f, 1.3f);
+			Ladder(*(P + TEXT("Watch_Deck")), 2, -1.2f, 6.6f, 0.3f);
+			Ladder(*(P + TEXT("Top_Deck")), 3, 0.f, 9.3f, 0.02f);
+			Target(*(P + TEXT("Target_Big")), TK::Big, FVector(Cx, 0, Cz));
+			Target(*(P + TEXT("Target_Gate")), TK::Grunt, FVector(Cx + 3.05f, 6.6f, Cz));
+			Target(*(P + TEXT("Target_Top")), TK::Grunt, FVector(Cx, 11.6f, Cz));
+		}
 	};
 
 	// (No hint line any more: the stages used to carry one shown under the title, which spelt out the solution;
@@ -170,10 +289,6 @@ namespace
 	TArray<FEFPStageDef> BuildAll()
 	{
 		TArray<FEFPStageDef> All;
-		// Region 2's ship (2026-11-19, v2): steel greys and a navy waterline. Red and gold are kept for the drums and
-		// the supports to kick (v2 principle 1), so the hull wears neither.
-		const FLinearColor Hull(0.42f, 0.46f, 0.5f), Steel(0.55f, 0.57f, 0.6f), Waterline(0.13f, 0.2f, 0.32f);
-
 		// v5 layouts (docs/스테이지배치.md, 2026-11-21). The ordinary stages no longer spread their structures out
 		// side by side: they stack them, two or three storeys, with a target on every storey's floor, so cutting one
 		// key - the two bottom posts in a line, a lower floor, a tank, the katana's three posts - brings everything above
@@ -194,18 +309,8 @@ namespace
 			// decks' tops are 7.7 and 10.4 m (19 blocks). Ladders run up the back (+z), slab to deck to deck.
 			FBuilder B{ NewStage(All, TEXT("1-1"), TEXT("무인도 은신처")) };
 			B.S.bZone = true;
-			B.Four(TEXT("Pillar_Wood"), 0, 0, 1.5f, 1.5f, 2, FVector(1, 4, 1), true);
-			// (wood since 2026-11-27, the user: "처음에는 나무 위주로 넣고 1-3부터 돌 조금씩" - a +0 kick can't break stone)
-		B.Block(TEXT("Slab_Wood"), EM::Wood, FVector(0, 4.25f, 0), FVector(5, 0.5f, 5));
-			B.Four(TEXT("Post_F2"), 0, 0, 1.2f, 1.2f, 5.75f, FVector(0.8f, 2.5f, 0.8f));
-			B.Girders(TEXT("Girder_F2"), 0, 0, 1.2f, 7.175f, 4.2f, 0.35f, 0.6f);
-			B.Block(TEXT("Roof_F2"), EM::Wood, FVector(0, 7.525f, 0), FVector(3.4f, 0.35f, 3.4f));
-			B.Four(TEXT("Post_F3"), 0, 0, 0.95f, 0.95f, 8.75f, FVector(0.6f, 2.1f, 0.6f));
-			B.Girders(TEXT("Girder_F3"), 0, 0, 0.95f, 9.95f, 3.4f, 0.3f, 0.45f);
-			B.Block(TEXT("Roof_F3"), EM::Wood, FVector(0, 10.25f, 0), FVector(2.7f, 0.3f, 2.7f));
-			B.Ladder(TEXT("Slab_Wood"), 2, 0.f, 0.f, 1.1f);
-			B.Ladder(TEXT("Roof_F2"), 2, -0.9f, 4.5f, 0.6f);
-			B.Ladder(TEXT("Roof_F3"), 2, 0.7f, 7.7f, 0.25f);
+			// (the slab wood since 2026-11-27, the user: "처음에는 나무 위주로 넣고 1-3부터 돌 조금씩" - a +0 kick can't break stone)
+			B.Hideout(TEXT(""), 0, 0);
 			B.Target(TEXT("Target_A"), TK::Grunt, FVector(-1.9f, 4.5f, 0));
 			// (2026-11-26, the user: two building prefabs a level, front and back: a stilt watchtower 7 m behind the
 			// hideout, and the second slab guard stands on it - Target_Back, a second move unless the first takes both)
@@ -228,41 +333,13 @@ namespace
 			// kick along it doesn't pay for them.
 			FBuilder B{ NewStage(All, TEXT("1-2"), TEXT("해안 망루")) };
 			B.S.bZone = true;
-			struct FTower { const TCHAR* Side; float X; float Turn; bool bTall; };
 			// 2026-11-26, later the same day (the user: structures that make sense, more intricate): every storey above
 			// the banded first floor is post and beam - the posts 0.3 m shorter and two girders across their tops under
 			// the deck, so every floor and deck stays where it was (31 blocks). The girders lie along z, across the
 			// row: the dive through the west top comes down between them (it slants 1.4 m along z on its way down).
-			// Ladders go up between the girder ends, clear of each floor's grunt.
-			for (const FTower& T : { FTower{ TEXT("W"), -3.5f, 1.f, true }, FTower{ TEXT("E"), 3.5f, -1.f, false } })
-			{
-				const auto Name = [&](const TCHAR* What) { return FString::Printf(TEXT("%s_%s"), What, T.Side); };
-				const int32 Away = T.Turn > 0.f ? 3 : 2, Toward = T.Turn > 0.f ? 2 : 3; // (the ladder sides: -z / +z)
-				B.Four(Name(TEXT("Leg")), T.X, 0, 1.5f, 1.5f, 1.5f, FVector(0.9f, 3, 0.9f));
-				B.Key(*Name(TEXT("Floor1")), EM::Wood, FVector(T.X, 3.2f, 0), FVector(4.6f, 0.4f, 4.6f));
-				B.Four(Name(TEXT("Post")), T.X, 0, 1.3f, 1.3f, 4.55f, FVector(0.6f, 2.3f, 0.6f));
-				B.Girders(Name(TEXT("Girder1")), T.X, 0, 1.3f, 5.85f, 4.4f, 0.3f, 0.45f, true);
-				B.Ladder(*Name(TEXT("Floor1")), Away, 0.f, 0.f, 0.9f);
-				// (the two towers mirror their targets across the row so neither side of it is empty)
-				B.Target(*FString::Printf(TEXT("Target_%s_Floor1"), T.Side), TK::Grunt, FVector(T.X, 3.4f, 1.6f * T.Turn));
-				if (T.bTall)
-				{
-					B.Block(*Name(TEXT("Floor2")), EM::Wood, FVector(T.X, 6.2f, 0), FVector(3.8f, 0.4f, 3.8f));
-					B.Four(Name(TEXT("PostTop")), T.X, 0, 1.f, 1.f, 7.25f, FVector(0.5f, 1.7f, 0.5f));
-					B.Girders(Name(TEXT("Girder2")), T.X, 0, 1.f, 8.25f, 3.8f, 0.3f, 0.4f, true);
-					B.Block(*Name(TEXT("Deck")), EM::Glass, FVector(T.X, 8.55f, 0), FVector(3.2f, 0.3f, 3.2f));
-					B.Ladder(*Name(TEXT("Floor2")), Away, -0.6f, 3.4f, 0.3f);
-					B.Ladder(*Name(TEXT("Deck")), Toward, 0.f, 6.4f, 0.2f);
-					B.Target(*FString::Printf(TEXT("Target_%s_Floor2"), T.Side), TK::Grunt, FVector(T.X, 6.4f, -0.9f * T.Turn));
-					B.Target(*FString::Printf(TEXT("Target_%s_Top"), T.Side), TK::Grunt, FVector(T.X, 8.7f, 0.6f * T.Turn));
-				}
-				else
-				{
-					B.Block(*Name(TEXT("Deck")), EM::Glass, FVector(T.X, 6.15f, 0), FVector(3.8f, 0.3f, 3.8f));
-					B.Ladder(*Name(TEXT("Deck")), Away, 0.6f, 3.4f, 0.3f);
-					B.Target(*FString::Printf(TEXT("Target_%s_Top"), T.Side), TK::Exposed, FVector(T.X, 6.3f, 0.6f * T.Turn));
-				}
-			}
+			// Ladders go up between the girder ends, clear of each floor's grunt. (FBuilder::Watchtower)
+			B.Watchtower(TEXT(""), TEXT("W"), -3.5f, 0.f, 1.f, true);
+			B.Watchtower(TEXT(""), TEXT("E"), 3.5f, 0.f, -1.f, false);
 		}
 
 		// ----- 1-3 돌다리 (twist: the armoured on top) -----
@@ -273,15 +350,10 @@ namespace
 			// on top and the kick stops there.
 			FBuilder B{ NewStage(All, TEXT("1-3"), TEXT("돌다리")) };
 			B.S.bZone = true;
-			for (float X : { -4.5f, 4.5f })
-				for (float Z : { -1.2f, 1.2f })
-					B.Key(*FString::Printf(TEXT("Pier_%s%s"), X < 0 ? TEXT("L") : TEXT("R"), Z < 0 ? TEXT("F") : TEXT("B")),
-						EM::Wood, FVector(X, 1.8f, Z), FVector(1, 3.6f, 1));
+			B.Bridge(TEXT(""), 0, 0); // (FBuilder::Bridge: what follows is how it came to be)
 			// (2026-11-27, the user: a +0 kick can't break stone, and from the sides - 75°/105°/255°/285° - no two piers
 			// line up: "나무 받침 추가". The bridge now lies on two wooden stringers, one along each row of piers, the piers
 			// 0.4 m shorter under them - so a kick from the side runs down a stringer and drops that side.)
-			for (float Z : { -1.2f, 1.2f })
-				B.Key(*FString::Printf(TEXT("Stringer_%s"), Z < 0 ? TEXT("F") : TEXT("B")), EM::Wood, FVector(0, 3.8f, Z), FVector(10.6f, 0.4f, 0.6f));
 			// 2026-11-26 (the user: structures that make sense and more intricate, then "다수의 건물을 배치"): the bridge
 			// is 14.6 m now, 4 m longer on the same four piers (its ends run 2.3 m out past them, braced), and carries
 			// five buildings in a row: the post-and-beam watchtower in the middle (two storeys, its decks at 7.3 and
@@ -291,19 +363,6 @@ namespace
 			// (Later the same day, the user: two or more building prefabs a level, front and back. The bridge is 10.6 m
 			// again with the tower and two huts - the score budget has no room for five buildings and a second prefab -
 			// and a stilt watchtower stands 6.5 m behind it with the fifth guard on top: Target_Back.)
-			B.Block(TEXT("Bridge_Stone"), EM::Stone, FVector(0, 4.3f, 0), FVector(10.6f, 0.6f, 3.6f));
-			const float TowerFloor = B.Storey(TEXT("Tower"), 0, 0, 4.6f, 1.2f, 1.2f, 0.6f, 2.1f, FVector(3, 0.3f, 3));
-			B.Storey(TEXT("Tower_Up"), 0, 0, TowerFloor, 1.f, 1.f, 0.5f, 1.9f, FVector(2.6f, 0.3f, 2.6f));
-			B.Hut(TEXT("Hut_W"), -3.4f, 0, 4.6f);
-			B.Hut(TEXT("Hut_E"), 3.4f, 0, 4.6f);
-			B.Ladder(TEXT("Bridge_Stone"), 0, 0.f, 0.f, 1.f);
-			B.Ladder(TEXT("Tower_Deck"), 3, 0.f, 4.6f, 0.2f);
-			B.Ladder(TEXT("Tower_Up_Deck"), 2, 0.6f, 7.3f, 0.1f);
-			B.Ladder(TEXT("Hut_E_Roof"), 3, 0.f, 4.6f, 0.5f);
-			B.Target(TEXT("Target_Armored"), TK::Armored, FVector(0, 9.8f, 0));
-			B.Target(TEXT("Target_Hut_W"), TK::Grunt, FVector(-3.4f, 4.6f, 0));
-			B.Target(TEXT("Target_Hut_E"), TK::Grunt, FVector(3.4f, 4.6f, 0));
-			B.Target(TEXT("Target_Roof_E"), TK::Grunt, FVector(3.4f, 6.7f, 0));
 			// (2026-11-26, the user: three or more buildings from 1-3 on - a second stilt tower in front, mirroring the
 			// back one: the pier lines run outside its legs, x ±4.5 against its floor's ±2.3)
 			B.FrontAndBack(6.5f, 1.5f);
@@ -318,32 +377,18 @@ namespace
 			// and armoured guards are gone.
 			FBuilder B{ NewStage(All, TEXT("1-4"), TEXT("돌문 요새")) };
 			B.S.bZone = true;
-			for (float X : { -1.8f, 1.8f })
-				for (float Z : { -1.2f, 1.2f })
-					B.Key(*FString::Printf(TEXT("Gate_Post_%s%s"), X < 0 ? TEXT("L") : TEXT("R"), Z < 0 ? TEXT("F") : TEXT("B")),
-						EM::Wood, FVector(X, 2.8f, Z), FVector(1, 5.6f, 1));
+			B.Gate(TEXT(""), 0, 0); // (FBuilder::Gate: what follows is how it came to be)
 			// 2026-11-26 (the user: structures that make sense and more intricate, then "다수의 건물을 배치"): the lintel
 			// is a rock-filled log crib 8 m long now (about 3,300 kg), 3 m longer on the same four posts, and carries
 			// three buildings: the post-and-beam watchtower in the middle, two storeys (decks at 9.3 and 11.6 m), and a
 			// lookout turret on each end (a small storey of the same make, its deck at 8.8 m). One guard under the east
 			// turret, one on the west turret, one on the tower's top (33 blocks). The gate posts and so every solution
 			// line are where they were. Ladders up the back, clear of the gateway.
-			B.Block(TEXT("Lintel_Stone"), EM::Stone, FVector(0, 6.1f, 0), FVector(8, 1, 3.4f));
-			const float WatchFloor = B.Storey(TEXT("Watch"), 0, 0, 6.6f, 1.4f, 1.f, 0.6f, 2.1f, FVector(3.4f, 0.3f, 2.6f));
 			// (2026-11-27, the user: region 1 wood first, stone a little more from 1-3 to the boss - 1-4's watchtower's
 			// lower deck is stone too, two stone pieces with the lintel; the keys are still the wooden gate posts)
-			if (FEFPBlockDef* Deck = B.S.Blocks.FindByPredicate([](const FEFPBlockDef& D) { return D.Name == TEXT("Watch_Deck"); }))
-				Deck->Material = EM::Stone;
-			B.Storey(TEXT("Top"), 0, 0, WatchFloor, 1.f, 1.f, 0.45f, 1.8f, FVector(2.5f, 0.25f, 2.4f), 0.25f);
 			// (Later the same day, the user: two or more building prefabs a level, front and back. The turrets gave
 			// their share of the score budget to a wide stilt watchtower 7 m behind the gate - its legs 3 m either side,
 			// clear of the lines down the gate posts - with one guard on top: Target_Back.)
-			B.Ladder(TEXT("Lintel_Stone"), 2, 1.9f, 0.f, 1.3f);
-			B.Ladder(TEXT("Watch_Deck"), 2, -1.2f, 6.6f, 0.3f);
-			B.Ladder(TEXT("Top_Deck"), 3, 0.f, 9.3f, 0.02f);
-			B.Target(TEXT("Target_Big"), TK::Big, FVector(0, 0, 0));
-			B.Target(TEXT("Target_Gate"), TK::Grunt, FVector(3.05f, 6.6f, 0));
-			B.Target(TEXT("Target_Top"), TK::Grunt, FVector(0, 11.6f, 0));
 			// (2026-11-26, the user: three or more buildings from 1-3 on - the same wide tower in front too; the lines
 			// to the gate posts pass between its legs, over its floor)
 			B.FrontAndBack(7.f, 3.f);
@@ -383,177 +428,76 @@ namespace
 			Club.bBossClub = true;
 		}
 
-		// Region 2: every stage but the boss has its work zone (stopping inside the water's edge line); the harbour's
-		// backdrop is only the quays (EFPStage::BuildHarbour).
-
-		// ----- 2-1 돌지붕 막사 (introduce the katana) -----
+		// ----- 1-6 .. 1-10 (2026-12-03, the user: after the 1-5 boss the run goes on to 1-10, every stage two or more
+		// of the buildings already made, the island theme kept, some on two middle-sized islands; 1-10 an ordinary
+		// stage). Each building falls to its own key as in the stage it came from, so a stage is a move a building
+		// (MinMoves) unless a line takes two; three attempts are the budget. -----
+		auto MiddleIsland = [](float X, float Z, float FlatM, float Phase)
 		{
-			// Two barracks stacked: the ground floor's stone roof carries the upper barracks (three posts and a stone
-			// roof), two on each roof. One Normal cut (3 cells) through the three ground posts drops both storeys; a kick
-			// lines up two posts at most (it tilts), but the ground roof's side (90) breaks it. The posts keep v2's tight
-			// triangle (2026-11-19: a cut starts on the first post it meets and its 40° slant has to keep the others
-			// inside its height from any side) and 4 m height (below 3.6 m a cut through their middle reached the roof).
-			// (The doc's open question: the roof-side kick weakens the katana lesson; glass round the roof's edge or a
-			// doubled roof would put a kick over 100.)
-			FBuilder B{ NewStage(All, TEXT("2-1"), TEXT("돌지붕 막사")) };
+			FEFPIslandDef I;
+			I.X = X; I.Z = Z; I.FlatM = FlatM; I.BeachScale = 0.25f; I.Phase = Phase;
+			return I;
+		};
+
+		// ----- 1-6 쌍둥이 섬 (two islands: a building each) -----
+		{
+			// 1-1's hideout on the west island, 1-2's tall watchtower on the east one, 28 m apart over open water. Two
+			// moves: the hideout's two pillars in a line (80), the tower's banded first floor (40). Pushed off its island
+			// a guard rings out in the sea.
+			FBuilder B{ NewStage(All, TEXT("1-6"), TEXT("쌍둥이 섬")) };
 			B.S.bZone = true;
-			const FVector2D Tri[3] = { { -1.f, -0.9f }, { 1.f, -0.9f }, { 0.f, 1.f } };
-			const TCHAR* TriName[3] = { TEXT("FL"), TEXT("FR"), TEXT("B") };
-			for (int32 i = 0; i < 3; i++)
-				B.Key(*FString::Printf(TEXT("Post_%s"), TriName[i]), EM::Wood, FVector(Tri[i].X, 2.f, Tri[i].Y), FVector(0.8f, 4.f, 0.8f));
-			B.Block(TEXT("Roof_Stone"), EM::Stone, FVector(0, 4.3f, 0), FVector(5.6f, 0.6f, 4.6f));
-			for (int32 i = 0; i < 3; i++)
-				B.Block(*FString::Printf(TEXT("Post_Up_%s"), TriName[i]), EM::Wood, FVector(Tri[i].X, 6.1f, Tri[i].Y), FVector(0.6f, 3.f, 0.6f));
-			B.Block(TEXT("Roof_Stone_Up"), EM::Stone, FVector(0, 7.85f, 0), FVector(4.4f, 0.5f, 3.6f));
-			B.Target(TEXT("Target_L"), TK::Grunt, FVector(-2.2f, 4.6f, 0));
-			B.Target(TEXT("Target_R"), TK::Grunt, FVector(2.2f, 4.6f, 0));
-			B.Target(TEXT("Target_Up_L"), TK::Grunt, FVector(-1.2f, 8.1f, 0));
-			B.Target(TEXT("Target_Up_R"), TK::Grunt, FVector(1.2f, 8.1f, 0));
-			// (2026-11-26, the user: three or more buildings from 1-3 on: stilt towers in front and behind, legs 3 m out
-			// so the cuts and kicks at the posts pass between them; the quay reaches 4 m further back to hold the back one.
-			// A level cut from 15° or 330-345° catches on the front tower first: 21 bearings of 24 cut the barracks in one.
-			// Legs 4.5 m out only moved the misses - 19 - since the blade is 6 m wide.)
-			B.S.QuayEdgeZ = 12.f;
-			B.FrontAndBack(7.f, 3.f);
+			B.S.MinMoves = 2;
+			B.S.Islands = { MiddleIsland(-14.f, 0.f, 6.5f, 0.f), MiddleIsland(14.f, 0.f, 6.5f, 2.4f) };
+			B.Hideout(TEXT(""), -14.f, 0.f);
+			B.HideoutGuards(TEXT(""), -14.f, 0.f);
+			B.Watchtower(TEXT(""), TEXT("E"), 14.f, 0.f, -1.f, true);
 		}
 
-		// ----- 2-2 가스 저장소 (apply: chains) -----
+		// ----- 1-7 다리 건너 성문 (the big island: bridge in front, gate behind) -----
 		{
-			// A three-storey pipe rack with a tank on every level (ground 1 -> deck 1 -> deck 2 -> deck 3, 2.9-3.0 m apart
-			// so each sets off the next), a pump house beside it and the armoured one on the ground. Any tank (1) sets
-			// off all four: the chain breaks the rack's three storeys and the pump house and its blasts take the four
-			// grunts and the armoured one. The top tank (10.7 m) shows from every side. v4's bund is gone.
-			FBuilder B{ NewStage(All, TEXT("2-2"), TEXT("가스 저장소")) };
+			// 1-3's stone bridge 6.5 m in front, 1-4's stone gate 6.5 m behind, both along x. Two moves: two piers in a
+			// line (or the stringers), two gate posts in a line over or beside the big one.
+			FBuilder B{ NewStage(All, TEXT("1-7"), TEXT("다리 건너 성문")) };
 			B.S.bZone = true;
-			const float DeckY[3] = { 3.2f, 6.6f, 10.f };
-			for (int32 F = 0; F < 3; F++)
-			{
-				int32 N = 0;
-				for (float X : { -1.3f, 1.3f })
-					for (float Z : { -1.f, 1.f })
-						B.Block(*FString::Printf(TEXT("Rack_Post_%d_%d"), F + 1, ++N), EM::Wood, FVector(X, DeckY[F] - 1.7f, Z), FVector(0.8f, 3, 0.8f));
-				B.Block(*FString::Printf(TEXT("Deck_%d"), F + 1), EM::Wood, FVector(0, DeckY[F], 0), FVector(3.4f, 0.4f, 2.8f));
-			}
-			int32 N = 0;
-			for (float X : { 3.f, 5.f })
-				for (float Z : { -1.f, 1.f })
-					B.Block(*FString::Printf(TEXT("Pump_Post_%d"), ++N), EM::Wood, FVector(X, 1.75f, Z), FVector(0.8f, 3.5f, 0.8f));
-			B.Block(TEXT("Pump_Roof"), EM::Wood, FVector(4, 3.7f, 0), FVector(2.8f, 0.4f, 2.8f));
-			B.Target(TEXT("Target_Deck_1"), TK::Grunt, FVector(-1, 3.4f, 0));
-			B.Target(TEXT("Target_Deck_2"), TK::Grunt, FVector(1, 6.8f, 0));
-			B.Target(TEXT("Target_Deck_3"), TK::Grunt, FVector(-1, 10.2f, 0));
-			B.Target(TEXT("Target_Pump"), TK::Grunt, FVector(4, 3.9f, 0));
-			B.Target(TEXT("Target_Armored"), TK::Armored, FVector(-2.6f, 0, 0));
-			B.Explosive(TEXT("Tank_1"), FVector(0, 0.5f, 0));
-			B.Explosive(TEXT("Tank_2"), FVector(0.6f, 3.9f, 0));
-			B.Explosive(TEXT("Tank_3"), FVector(-0.6f, 7.3f, 0));
-			B.Explosive(TEXT("Tank_4"), FVector(0.6f, 10.7f, 0));
-			// (2026-11-26, three or more buildings: stilt towers in front and behind, their floors 4.7 m out - past a
-			// tank's 3 m that breaks wood - so the chain shakes them without taking them)
-			B.S.QuayEdgeZ = 12.f;
-			B.FrontAndBack(7.f, 3.f);
+			B.S.MinMoves = 2;
+			B.Bridge(TEXT(""), 0.f, -6.5f);
+			B.Gate(TEXT(""), 0.f, 6.5f);
 		}
 
-		// ----- 2-3 크레인 부두 (twist: the big one under the cab) -----
+		// ----- 1-8 세 망루 (1-2's row, one tower longer) -----
 		{
-			// The crane in two tiers at the end of the pier (x ±7, out to z 6), the stone cab (about 950 kg) on top at
-			// 10.1 m. Two legs in a line over the big one's head (80) and the tower comes down near enough straight
-			// (v2), the cab landing on the big one 11 m below; the lower deck (40) drops the upper tier and the cab too.
-			// The armoured one and a grunt ride the lower deck, the exposed one the upper. v4's containers, light mast and
-			// drum are gone, and with them the ring-out ★3 (it would need the tower to fall seaward).
-			FBuilder B{ NewStage(All, TEXT("2-3"), TEXT("크레인 부두")) };
+			// Three watchtowers in a row along x, 7 m apart (1-2's spacing): tall, short, tall. Their three banded first
+			// floors in one line are 120 - a Good kick along the row takes all three (MinMoves 1), a Normal one two; from
+			// across the row it is a kick a tower.
+			FBuilder B{ NewStage(All, TEXT("1-8"), TEXT("세 망루")) };
 			B.S.bZone = true;
-			B.S.QuayEdgeZ = -12.f;
-			B.S.PierHalfWidth = 7.f;
-			B.S.PierEndZ = 6.f;
-			for (float X : { -1.f, 1.f })
-				for (float Z : { -1.f, 1.f })
-					B.Key(*FString::Printf(TEXT("Leg_%s%s"), X < 0 ? TEXT("L") : TEXT("R"), Z < 0 ? TEXT("F") : TEXT("B")),
-						EM::Wood, FVector(X, 3.5f, Z), FVector(0.7f, 7, 0.7f));
-			B.Block(TEXT("Platform"), EM::Wood, FVector(0, 7.2f, 0), FVector(3.4f, 0.4f, 3.4f));
-			int32 N = 0;
-			for (float X : { -1.2f, 1.2f })
-				for (float Z : { -1.2f, 1.2f })
-					B.Block(*FString::Printf(TEXT("Upper_Post_%d"), ++N), EM::Wood, FVector(X, 8.6f, Z), FVector(0.5f, 2.4f, 0.5f));
-			B.Block(TEXT("Upper_Deck"), EM::Wood, FVector(0, 9.95f, 0), FVector(3.4f, 0.3f, 3.4f));
-			B.Block(TEXT("Cab_Stone"), EM::Stone, FVector(0, 11.1f, 0.3f), FVector(2.2f, 2, 1.8f));
-			B.Target(TEXT("Target_Big"), TK::Big, FVector(0, 0, 0));
-			B.Target(TEXT("Target_Deck"), TK::Grunt, FVector(0, 7.4f, 0));
-			B.Target(TEXT("Target_Armored"), TK::Armored, FVector(0, 7.4f, -1.2f));
-			B.Target(TEXT("Target_Exposed"), TK::Exposed, FVector(0, 10.1f, -1.15f));
-			// (2026-11-26, three or more buildings: stilt towers in front and behind on the pier, which runs 6 m further
-			// out to hold the back one)
-			B.S.PierEndZ = 12.f;
-			B.FrontAndBack(7.f, 3.f);
+			B.Watchtower(TEXT(""), TEXT("W"), -7.f, 0.f, 1.f, true);
+			B.Watchtower(TEXT(""), TEXT("M"), 0.f, 0.f, -1.f, false);
+			B.Watchtower(TEXT(""), TEXT("E"), 7.f, 0.f, 1.f, true);
 		}
 
-		// ----- 2-4 유리 관제탑 (combine: the kick's power is a budget) -----
+		// ----- 1-9 건너편 섬 (two islands: the bridge and the gate) -----
 		{
-			// Two glass rooms stacked on 7 m stone pillars: wooden first floor (banded) -> glass room -> wooden second
-			// floor -> glass room -> glass roof, three on each floor. The first floor kicked through its glass (15 + 40
-			// = 55), or straight at its side (40), drops both rooms 7 m; a dive in through the roof (15), the second floor
-			// and the first (95) does too, if it misses the grunts. The stone pillars (90) are 180 a pair. v4's stone
-			// trunk, double glass and radar are gone.
-			FBuilder B{ NewStage(All, TEXT("2-4"), TEXT("유리 관제탑")) };
+			// 1-3's bridge on the south-west island, 1-4's gate on the north-east one, 30 m apart corner to corner (flat wide enough for each one's work zone). Two
+			// moves, one an island.
+			FBuilder B{ NewStage(All, TEXT("1-9"), TEXT("건너편 섬")) };
 			B.S.bZone = true;
-			for (float X : { -2.3f, 2.3f })
-				for (float Z : { -2.3f, 2.3f })
-					B.Block(*FString::Printf(TEXT("Pillar_%s%s"), X < 0 ? TEXT("L") : TEXT("R"), Z < 0 ? TEXT("F") : TEXT("B")),
-						EM::Stone, FVector(X, 3.5f, Z), FVector(1, 7, 1));
-			B.Key(TEXT("Floor_1"), EM::Wood, FVector(0, 7.25f, 0), FVector(5.6f, 0.5f, 5.6f));
-			B.Block(TEXT("Floor_2"), EM::Wood, FVector(0, 10.1f, 0), FVector(5.6f, 0.4f, 5.6f));
-			struct FRoom { int32 Floor; float Y, H; };
-			for (const FRoom R : { FRoom{ 1, 8.7f, 2.4f }, FRoom{ 2, 11.3f, 2.f } })
-			{
-				B.Block(*FString::Printf(TEXT("Glass_%d_Front"), R.Floor), EM::Glass, FVector(0, R.Y, -2.65f), FVector(5.6f, R.H, 0.3f));
-				B.Block(*FString::Printf(TEXT("Glass_%d_Back"), R.Floor), EM::Glass, FVector(0, R.Y, 2.65f), FVector(5.6f, R.H, 0.3f));
-				B.Block(*FString::Printf(TEXT("Glass_%d_Left"), R.Floor), EM::Glass, FVector(-2.65f, R.Y, 0), FVector(0.3f, R.H, 5));
-				B.Block(*FString::Printf(TEXT("Glass_%d_Right"), R.Floor), EM::Glass, FVector(2.65f, R.Y, 0), FVector(0.3f, R.H, 5));
-			}
-			B.Block(TEXT("Roof_Glass"), EM::Glass, FVector(0, 12.45f, 0), FVector(5.6f, 0.3f, 5.6f));
-			B.Target(TEXT("Target_1_L"), TK::Grunt, FVector(-1.6f, 7.5f, -1.6f));
-			B.Target(TEXT("Target_1_R"), TK::Grunt, FVector(1.6f, 7.5f, -1.6f));
-			B.Target(TEXT("Target_1_B"), TK::Grunt, FVector(0, 7.5f, 1.6f));
-			B.Target(TEXT("Target_2_L"), TK::Grunt, FVector(-1.6f, 10.3f, 1.6f));
-			B.Target(TEXT("Target_2_R"), TK::Grunt, FVector(1.6f, 10.3f, 1.6f));
-			B.Target(TEXT("Target_2_F"), TK::Grunt, FVector(0, 10.3f, -1.6f));
-			// (2026-11-26, three or more buildings: stilt towers in front and behind, clear of the stone pillars)
-			B.S.QuayEdgeZ = 12.f;
-			B.FrontAndBack(7.5f, 3.f);
+			B.S.MinMoves = 2;
+			B.S.Islands = { MiddleIsland(-13.f, -7.f, 8.8f, 1.1f), MiddleIsland(13.f, 7.f, 7.8f, 3.3f) };
+			B.Bridge(TEXT(""), -13.f, -7.f);
+			B.Gate(TEXT(""), 13.f, 7.f);
 		}
 
-		// ----- 2-5 강습 상륙함 (boss, two bearing windows) -----
+		// ----- 1-10 최후의 요새 (the run's last stage: ordinary, the user 2026-12-03) -----
 		{
-			// The bridge's two weak points show only from the front (0° window, through its glass, 115 in one line);
-			// the hull's sits on the far (+Z) side behind its plate, so the second window is 180°. The ship lies off
-			// the end of the quay (edge pulled back to z 1) so the far side is open water to come in over.
-			FEFPStageDef& S = NewStage(All, TEXT("2-5"), TEXT("강습 상륙함"));
-			S.bBoss = true;
-			S.MinMoves = 2; // the bridge's two from the front, the hull's from the far side
-			S.QuayEdgeZ = 1.f;
-			// Windows measured by the 24-bearing replay (FAproject.Bearings.2_5): the bridge line opens 330..30° (the doc
-			// guessed ±15°), the hull 105..255°; the closed stretches between are 75° each.
-			S.Windows = { { 0.f, 30.f, TEXT("함교"), true }, { 180.f, 75.f, TEXT("함체"), true } };
-			FBuilder B{ S };
-			B.Static(TEXT("Hull"), FVector(0, 2, 6), FVector(24, 8, 9), Hull);
-			B.Static(TEXT("Bow"), FVector(13.5f, 1.5f, 6), FVector(3, 7, 7), Hull);
-			B.Static(TEXT("Waterline_Front"), FVector(0, 0.6f, 1.45f), FVector(24.1f, 0.8f, 0.1f), Waterline, false);
-			B.Static(TEXT("Waterline_Back"), FVector(0, 0.6f, 10.55f), FVector(24.1f, 0.8f, 0.1f), Waterline, false);
-			B.Static(TEXT("Bridge_Left"), FVector(3.25f, 9, 7), FVector(0.5f, 6, 5), Steel);
-			B.Static(TEXT("Bridge_Right"), FVector(8.75f, 9, 7), FVector(0.5f, 6, 5), Steel);
-			B.Static(TEXT("Bridge_Back"), FVector(6, 9, 9.25f), FVector(6, 6, 0.5f), Steel);
-			B.Static(TEXT("Bridge_Roof"), FVector(6, 12.25f, 7), FVector(6, 0.5f, 5), Steel);
-			B.Static(TEXT("Bridge_Sill"), FVector(6, 6.75f, 4.6f), FVector(6, 1.5f, 0.3f), Steel);
-			B.Block(TEXT("Bridge_Glass"), EM::Glass, FVector(6, 9.2f, 4.6f), FVector(5, 3.4f, 0.3f));
-			B.Static(TEXT("Mast"), FVector(6, 14.5f, 8), FVector(0.4f, 4, 0.4f), Steel);
-			B.WeakPoint(TEXT("WeakPoint_Bridge_Front"), FVector(6, 9.2f, 5.6f), 0.9f);
-			B.WeakPoint(TEXT("WeakPoint_Bridge_Back"), FVector(6, 9.2f, 8.2f), 0.9f);
-			// The hull's weak point and its plate, mirrored from the front (z 1.3 / -0.6) to the far side.
-			// (2026-11-27: both 0.8 m further off the hull - z 10.7 -> 11.5 and 12.6 -> 13.4. Since a kick needs 240 to break
-			// stone, a kick from 105-150° came in along the hull's side and scraped it before it reached a weak point sunk
-			// that far in; Perfect used to get it by smashing the plate. The user: "배치를 손본다" - the window as charted.)
-			B.WeakPoint(TEXT("WeakPoint_Hull"), FVector(-6, 3.2f, 11.5f), 1.1f);
-			B.Mover(B.Block(TEXT("Armor_Hull"), EM::Stone, FVector(-6, 3.2f, 13.4f), FVector(3.4f, 3.4f, 0.8f)), 3.6f, 4.f, 0.f, TEXT("함체 장갑"));
+			// 1-4's gate in front and 1-2's two watchtowers in a row behind it (x ±3.5, 7 m back). The gate posts, then
+			// the towers - both in one Normal kick along their row, else one each: two or three moves.
+			FBuilder B{ NewStage(All, TEXT("1-10"), TEXT("최후의 요새")) };
+			B.S.bZone = true;
+			B.S.MinMoves = 2;
+			B.Gate(TEXT(""), 0.f, -3.5f);
+			B.Watchtower(TEXT(""), TEXT("W"), -3.5f, 5.f, 1.f, true);
+			B.Watchtower(TEXT(""), TEXT("E"), 3.5f, 5.f, -1.f, true);
 		}
 
 		return All;

@@ -94,8 +94,6 @@ private:
 	void LinePx(const FVector2D& A, const FVector2D& B, float Thick, const FLinearColor& Col);
 	/** The weapon's little picture in a box Size across: a flying boot / a katana. */
 	void WeaponGlyph(EEFPWeapon W, const FVector2D& Center, float Size, const FLinearColor& Col);
-	/** The weapon chip by the gauge (80×80): picked one framed in its colour, the other at half opacity. */
-	void WeaponChip(EEFPWeapon W, const FVector2D& Center, float Pop, bool bPicked, bool bLocked);
 
 	/**
 	 * A stat chip in the weapon chips' look (dark fill, thin light rim): a small label over a big value, or over a row

@@ -2,7 +2,7 @@
 // user's word - it used to be a 63 m rail beside the train). It lies across the flatcar, its middle over the car's
 // middle (2026-11-19, the user: it used to start near the car's outer edge and reach far out on the island side), so it
 // overhangs both sides alike; the trooper still starts at its back end, out past the car's outer edge. It always points
-// at the island centre: a 10 m flat run, then a ski-jump curve to the lip 2.2 m higher, leaving at 20°. Only the deck
+// at the island centre: a 10 m flat run, then a ski-jump curve to the lip 1.1 m higher, leaving at 10°. Only the deck
 // top collides (Ground); the ride line is probed off it. (The train's orbit is pulled in so the lip is still about
 // 200 m from the structure, where the old rail's was.)
 //
@@ -31,8 +31,8 @@ public:
 	// --- Shape (spec numbers, metres) ---
 	static constexpr float FlatLengthM = 10.f;
 	static constexpr float CurveLengthM = 12.f;
-	static constexpr float LipRiseM = 2.2f;
-	static constexpr float TakeoffDeg = 20.f;
+	static constexpr float LipRiseM = 1.1f;   // (2.2 at 20° until 2026-12-03: half the rise for half the angle keeps the curve a plain ramp)
+	static constexpr float TakeoffDeg = 10.f; // = FEFPTuning::LaunchPitch
 	static constexpr float WidthM = 4.f;
 	static constexpr float ThicknessM = 0.4f;
 	static constexpr float BehindStartM = 1.f;       // deck behind the start line

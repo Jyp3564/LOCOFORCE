@@ -42,7 +42,7 @@ namespace
 	}
 
 	// Curve height over the ski jump: y(u) = A u² + B u³, flat where it starts (y' = 0) and leaving the lip at
-	// tan(20°) with the rise of 2.2 m over 12 m.
+	// tan(TakeoffDeg) with the rise of LipRiseM over 12 m.
 	void CurveCoefficients(double& A, double& B)
 	{
 		const double L = AEFPLaunchRail::CurveLengthM, H = AEFPLaunchRail::LipRiseM;

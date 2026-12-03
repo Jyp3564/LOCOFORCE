@@ -420,6 +420,7 @@ private:
 	float VerticalSpeed = 0.f; // m/s
 	FVector2D SteerInput = FVector2D::ZeroVector;
 	float Tilt = 0.f;
+	float DiveCam = 0.f;       // 0..1: how far the glide camera has gone into its dive framing (FEFPTuning::DiveCam*)
 	float AimYaw = 0.f;
 	float AimPitch = 0.f;
 	float LastKickPower = 0.f;

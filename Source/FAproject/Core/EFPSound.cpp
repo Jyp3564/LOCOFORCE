@@ -85,6 +85,7 @@ void EFPSound::Preload()
 	AddOne(Takes(EEFPSfx::BreakStone), *(Free + TEXT("Rock_Large_Debris_1-3_Cue.Rock_Large_Debris_1-3_Cue")));
 	AddOne(Takes(EEFPSfx::Kill), *(Free + TEXT("Punch_2-1_Cue.Punch_2-1_Cue")));
 	AddOne(Takes(EEFPSfx::Kill), *(Free + TEXT("Hit_Generic_5-1_Cue.Hit_Generic_5-1_Cue")));
+	AddOne(Takes(EEFPSfx::KillThud), *(Free + TEXT("Punch_2-1_Cue.Punch_2-1_Cue")));
 	AddOne(Takes(EEFPSfx::Blast), *(Free + TEXT("Explosion_Medium_2-1_Cue.Explosion_Medium_2-1_Cue")));
 	AddOne(Takes(EEFPSfx::Blast), *(Free + TEXT("Explosion_Large_1-1_Cue.Explosion_Large_1-1_Cue")));
 	AddOne(Takes(EEFPSfx::Collapse), *(Free + TEXT("Rock_Large_Debris_1-3_Cue.Rock_Large_Debris_1-3_Cue")));
@@ -100,6 +101,7 @@ void EFPSound::Preload()
 	USoundConcurrency* Breaks = Voices(FEFPTuning::Get().BreakVoices);
 	Takes(EEFPSfx::BreakGlass).Concurrency = Takes(EEFPSfx::BreakWood).Concurrency = Takes(EEFPSfx::BreakStone).Concurrency = Breaks;
 	Takes(EEFPSfx::Kill).Concurrency = Voices(4);
+	Takes(EEFPSfx::KillThud).Concurrency = Voices(3);
 	Takes(EEFPSfx::Collapse).Concurrency = Voices(1);
 	Takes(EEFPSfx::SpeedRing).Concurrency = Voices(2); // (at 60 m/s one every 0.2 s: they never pile up)
 	// Footsteps sit under the rest

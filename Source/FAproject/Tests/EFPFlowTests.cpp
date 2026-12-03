@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
+#include "Core/EFPAssets.h"
 #include "Tests/EFPTestWorld.h"
 #include "Game/EFPGameMode.h"
 #include "Game/EFPCameraManager.h"
@@ -35,6 +36,8 @@ namespace
 			Stage->Destroy();
 			Mode = World->SpawnActor<AEFPGameMode>();
 			Stage = Mode->GetStage();
+			// (as 무대 류, the kick: each character keeps her own weapon since 2026-12-03 and character 0 is 할머니, the katana)
+			Mode->PlayAs(EFPAssets::FindCharacter(TEXT("RyuPerf")));
 			Mode->GetTrooper()->bDriveCamera = true;
 		}
 	};
@@ -119,48 +122,38 @@ bool FEFPFlowRetry::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPFlowWeaponSelect, "EFP.Flow.WeaponTogglesOnTheTrainUntilTheSortie", FlowFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPFlowWeaponSelect, "EFP.Flow.EachCharacterKeepsHerOwnWeapon", FlowFlags)
 bool FEFPFlowWeaponSelect::RunTest(const FString&)
 {
 	FEFPModeWorld W;
 	AEFPGameMode& M = *W.Mode;
-	// A run starts with both weapons (2026-12-01; the kick alone before): the katana can be taken on 1-1
+	// Each character her own weapon (the user, 2026-12-03: 무대 류 the kick, 할머니 the katana): nothing to toggle
 	W.StepUntil(4.5f, [&] { return M.GetFlowState() != EEFPFlowState::Observe; }); // (2 s look, the deck turning, a beat)
 	TestEqual(TEXT("1-1 scouts"), (int32)M.GetFlowState(), (int32)EEFPFlowState::Scout);
-	TestEqual(TEXT("the kick in hand first"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Kick);
-	TestTrue(TEXT("both to toggle on 1-1"), M.CanPickWeapon());
+	TestEqual(TEXT("무대 류: the kick in hand"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Kick);
+	TestFalse(TEXT("nothing to pick"), M.CanPickWeapon() || M.HasWeaponSelect());
 	M.ChooseWeapon(EEFPWeapon::Katana);
-	TestEqual(TEXT("the katana on 1-1"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
-	M.ChooseWeapon(EEFPWeapon::Kick);
+	M.CycleWeapon(1);
+	TestEqual(TEXT("the katana can't be taken up"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Kick);
+	W.Step(0.3f);
+	M.ConfirmSortie();
+	TestEqual(TEXT("Space sorties with the kick"), (int32)M.GetFlowState(), (int32)EEFPFlowState::Sortie);
+	TestEqual(TEXT("...the kick"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Kick);
 
-	// Region 2: the toggle is part of scouting, which waits for the player
+	// 할머니: the katana, from the start and on the next stage
+	M.PlayAs(EFPAssets::FindCharacter(TEXT("Grandma")));
 	M.LoadStage(5);
 	W.StepUntil(4.5f, [&] { return M.GetFlowState() != EEFPFlowState::Observe; }); // (2 s look, the deck turning, a beat)
-	TestEqual(TEXT("region 2 scouts"), (int32)M.GetFlowState(), (int32)EEFPFlowState::Scout);
-	W.Step(3.f);
-	TestEqual(TEXT("and waits"), (int32)M.GetFlowState(), (int32)EEFPFlowState::Scout);
-	M.ChooseWeapon(EEFPWeapon::Katana);
-	M.ChooseWeapon(EEFPWeapon::Kick);
-	TestEqual(TEXT("picking shows it on the trooper"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Kick);
-	const double Changed = M.GetWeaponChangeTime();
-	TestTrue(TEXT("the chip pops"), Changed > 0.0);
-	M.CycleWeapon(1);
-	TestEqual(TEXT("E: the other one"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
+	TestEqual(TEXT("1-6 scouts"), (int32)M.GetFlowState(), (int32)EEFPFlowState::Scout);
+	TestTrue(TEXT("only the katana"), M.GetRun().Has(EEFPWeapon::Katana) && !M.GetRun().Has(EEFPWeapon::Kick));
+	TestEqual(TEXT("할머니: the katana in hand"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
+	TestEqual(TEXT("and picked"), (int32)M.GetPickedWeapon(), (int32)EEFPWeapon::Katana);
 	M.CycleWeapon(-1);
-	M.CycleWeapon(-1);
-	TestEqual(TEXT("Q twice: back"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
+	TestEqual(TEXT("Q changes nothing"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
+	W.Step(0.3f);
 	M.ConfirmSortie();
 	TestEqual(TEXT("Space sorties with it"), (int32)M.GetFlowState(), (int32)EEFPFlowState::Sortie);
-	M.ChooseWeapon(EEFPWeapon::Kick);
-	TestEqual(TEXT("locked in once the sortie is on"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
-
-	// The next stage defaults to the last pick
-	M.LoadStage(5);
-	W.StepUntil(4.5f, [&] { return M.GetFlowState() != EEFPFlowState::Observe; }); // (2 s look, the deck turning, a beat)
-	TestEqual(TEXT("last pick is the default"), (int32)M.GetPickedWeapon(), (int32)EEFPWeapon::Katana);
-	TestEqual(TEXT("and in hand"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
-	M.ConfirmSortie();
-	TestEqual(TEXT("Space right away doesn't sortie (0.2 s)"), (int32)M.GetFlowState(), (int32)EEFPFlowState::Scout);
+	TestEqual(TEXT("...the katana"), (int32)M.GetTrooper()->GetWeapon(), (int32)EEFPWeapon::Katana);
 	return true;
 }
 

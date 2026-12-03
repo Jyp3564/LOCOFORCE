@@ -43,6 +43,8 @@ namespace EFPAssets
 		FVector KickPoseFoot;
 		/** Offered on the character select (Ryu is not, the user 2026-11-29; she still plays with -EFPCharacter=Ryu). */
 		bool bSelectable = true;
+		/** Her weapon, the only one she has (the user, 2026-12-03: 무대 류 the kick, 할머니 the katana): the katana, else the kick. */
+		bool bKatana = false;
 	};
 	FAPROJECT_API int32 NumCharacters();
 	/** Clamped to the table. */

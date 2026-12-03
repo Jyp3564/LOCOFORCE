@@ -14,6 +14,7 @@ class AEFPExplosive;
 class AEFPDebrisPool;
 class UStaticMeshComponent;
 struct FEFPStageDef;
+struct FEFPIslandDef;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnEFPStageTarget, AEFPTarget*);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnEFPStageBlock, AEFPBlock*);
@@ -76,9 +77,13 @@ public:
 	/** The doc's bearing for a train bearing yaw (Unreal yaw from the anchor out to the train): 180 - yaw. */
 	static float DocBearingOfYaw(float YawDeg) { return FMath::UnwindDegrees(180.f - YawDeg); }
 
-	/** Painted work zone (stages with bZone): spec (x, z) extent of everything in the stage plus this margin (kept on
-	 *  the pier, if the stage stands on one). */
+	/** Painted work zone (stages with bZone): spec (x, z) extent of everything in the stage plus this margin - over all
+	 *  its islands (the camera and the map frame it all). */
 	static FBox2D ZoneBounds(const FEFPStageDef& S);
+	/** The zones painted: one round what stands on each island (everything goes to the island nearest it). */
+	static TArray<FBox2D> ZoneBoxes(const FEFPStageDef& S);
+	/** The stage's islands (its own, or the one big island). */
+	static TArray<FEFPIslandDef> IslandsOf(const FEFPStageDef& S);
 	static constexpr float ZoneMarginM = 2.f;
 
 	/**
@@ -86,6 +91,10 @@ public:
 	 * centre, then a sand beach down into the sea (y -2 about 12 m further, wobbling round the coast), on to -7.5.
 	 */
 	static float IslandHeightM(float XM, float ZM);
+	/** The same over a stage's islands: the highest of them there. */
+	static float GroundHeightM(const FEFPStageDef& S, float XM, float ZM);
+	/** One island's ground height at (x, z). */
+	static float IslandHeightM(const FEFPIslandDef& I, float XM, float ZM);
 	static constexpr float IslandFlatM = 30.f;
 
 	FOnEFPStageTarget OnTargetKilled;
@@ -105,13 +114,13 @@ protected:
 
 private:
 	void BuildBackdrop(const FEFPStageDef& S);
-	/** Region 2: the quays (and a pier, if the stage has one) and the non-colliding harbour scenery. */
-	void BuildHarbour(const FEFPStageDef& S);
-	void BuildIsland();
+	/** One sand island (Index 0 is named "Island", the rest "Island_<n>") and its palms, rocks and bushes. */
+	void BuildIsland(const FEFPStageDef& S, int32 Index);
 	/** Scenery mesh without collision, standing at spec (x, z) on the ground there (m), sunk by SinkM. */
 	UStaticMeshComponent* AddProp(const FString& Name, class UStaticMesh* Mesh, float XM, float ZM, float YawDeg, float Scale,
 		float SinkM = 0.f, float TiltDeg = 0.f);
 	void PaintZone(const FEFPStageDef& S);
+	void PaintZoneBox(const FBox2D& B, const FString& Suffix);
 	UStaticMeshComponent* AddBox(const FString& Name, const FVector& CenterM, const FVector& SizeM, const FLinearColor& Color,
 		bool bCollision, bool bVisible = true, class UStaticMesh* Mesh = nullptr, bool bMovable = false);
 	UStaticMeshComponent* AddCylinder(const FString& Name, const FVector& CenterM, float DiameterM, float HeightM,

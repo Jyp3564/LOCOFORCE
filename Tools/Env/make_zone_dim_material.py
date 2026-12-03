@@ -13,6 +13,8 @@ Parameters (the game mode sets them per stage, AEFPGameMode::UpdateZoneDim):
   Amount     (scalar 0..1)               how far it is faded in (0: no effect at all)
   Dim        (scalar 0..1)               how much darker outside at full amount
   Soft       (scalar, cm)                the width of the edge's fade
+  Zone2Center, Zone2Half                 a second rectangle, same axis (2026-12-03: the stages on two islands, a zone
+                                         each - between them the sea is dimmed); Zone2Half x 0: none
 
   UnrealEditor-Cmd.exe <repo>/FAproject.uproject -run=pythonscript -script="<repo>/Tools/Env/make_zone_dim_material.py" -unattended -nosplash -nullrhi
 Writes Saved/make_zone_dim_material.log.
@@ -75,6 +77,9 @@ center = vector("ZoneCenter", (0.0, 0.0, 0.0, 0.0), -900, 150)
 offset = node(unreal.MaterialExpressionSubtract, -650, 100)
 axis = vector("ZoneAxis", (1.0, 0.0, 0.0, 0.0), -900, 300)
 half = vector("ZoneHalf", (1.0e6, 1.0e6, 0.0, 0.0), -900, 450)
+center2 = vector("Zone2Center", (0.0, 0.0, 0.0, 0.0), -900, 900)
+offset2 = node(unreal.MaterialExpressionSubtract, -650, 900)
+half2 = vector("Zone2Half", (0.0, 0.0, 0.0, 0.0), -900, 1050)
 amount = scalar("Amount", 0.0, -900, 600)
 dim = scalar("Dim", 0.35, -900, 700)
 soft = scalar("Soft", 150.0, -900, 800)
@@ -89,6 +94,11 @@ float2 ay = float2(-ax.y, ax.x);
 float2 l = float2(dot(Offset.xy, ax), dot(Offset.xy, ay));
 float2 q = abs(l) - ZoneHalf.xy;
 float outside = length(max(q, 0.0));           // ground distance out of the rectangle (0 inside)
+if (Zone2Half.x > 0.0)
+{
+    float2 l2 = float2(dot(Offset2.xy, ax), dot(Offset2.xy, ay));
+    outside = min(outside, length(max(abs(l2) - Zone2Half.xy, 0.0)));
+}
 float m = saturate(outside / max(Soft, 1.0));
 m = m * m * (3.0 - 2.0 * m);
 return sc * (1.0 - saturate(Dim) * saturate(Amount) * m);
@@ -97,7 +107,7 @@ cnode = node(unreal.MaterialExpressionCustom, -400, 0)
 cnode.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
 cnode.set_editor_property("description", "ZoneDim")
 inputs = []
-for n in ("SceneColor", "SceneDepth", "Stencil", "Offset", "ZoneAxis", "ZoneHalf", "Amount", "Dim", "Soft"):
+for n in ("SceneColor", "SceneDepth", "Stencil", "Offset", "ZoneAxis", "ZoneHalf", "Amount", "Dim", "Soft", "Offset2", "Zone2Half"):
     ci = unreal.CustomInput()
     ci.set_editor_property("input_name", n)
     inputs.append(ci)
@@ -116,6 +126,10 @@ ok = [
     MEL.connect_material_expressions(amount, "", cnode, "Amount"),
     MEL.connect_material_expressions(dim, "", cnode, "Dim"),
     MEL.connect_material_expressions(soft, "", cnode, "Soft"),
+    MEL.connect_material_expressions(world, "", offset2, "A"),
+    MEL.connect_material_expressions(center2, "", offset2, "B"),
+    MEL.connect_material_expressions(offset2, "", cnode, "Offset2"),
+    MEL.connect_material_expressions(half2, "", cnode, "Zone2Half"),
     MEL.connect_material_property(cnode, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR),
 ]
 log.write("connections %s\n" % ok)

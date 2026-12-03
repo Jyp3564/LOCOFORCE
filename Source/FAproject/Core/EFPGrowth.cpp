@@ -237,6 +237,11 @@ bool FEFPRun::Grant(EEFPWeapon W)
 	return true;
 }
 
+void FEFPRun::OnlyWeapon(EEFPWeapon W)
+{
+	for (int32 I = 0; I < EFPGrowth::NumWeapons; I++) Owned[I] = I == Index(W);
+}
+
 bool FEFPRun::CanUpgrade(EEFPWeapon W) const
 {
 	return Has(W) && Level(W) < EFPGrowth::MaxLevel();

@@ -236,20 +236,23 @@ bool FEFPStageTable::RunTest(const FString&)
 	// Bull since 2026-11-25; since 11-26 two targets, its head and its weapon, a blow each.
 	struct FWant { int32 Targets, MinMoves; };
 	// (1-2 since 2026-11-26: two towers in a row, MinMoves 1 along the row, else one kick each)
-	// (1-3..2-4 since 2026-11-26: a stilt tower in front and one behind - three buildings - MinMoves 2: the main key, then
+	// (1-3, 1-4 since 2026-11-26: a stilt tower in front and one behind - three buildings - MinMoves 2: the main key, then
 	// the two towers' floors in one line along z)
-	const FWant Wants[] = { { 4, 1 }, { 5, 1 }, { 6, 2 }, { 5, 2 }, { 2, 2 }, { 6, 2 }, { 7, 2 }, { 6, 2 }, { 8, 2 }, { 3, 2 } };
+	// (2026-12-03, the user: region 2 gone, the run on to 1-10 - 1-6..1-10 two or three of the region's buildings each:
+	// a move a building, 1-8's three towers one Good kick along their row, 1-10's two towers one kick along theirs)
+	const FWant Wants[] = { { 4, 1 }, { 5, 1 }, { 6, 2 }, { 5, 2 }, { 2, 2 }, { 6, 2 }, { 7, 2 }, { 8, 1 }, { 7, 2 }, { 9, 2 } };
 	if (!TestEqual(TEXT("stage count"), EFPStages::Num(), 10)) return false;
 	for (int32 i = 0; i < 10; i++)
 	{
 		const FEFPStageDef& S = EFPStages::Get(i);
 		TestEqual(*FString::Printf(TEXT("%s targets"), *S.Code), S.Targets.Num(), Wants[i].Targets);
 		TestEqual(*FString::Printf(TEXT("%s min moves"), *S.Code), S.MinMoves, Wants[i].MinMoves);
-		TestEqual(*FString::Printf(TEXT("%s region"), *S.Code), S.Region, i < 5 ? 1 : 2);
-		TestEqual(*FString::Printf(TEXT("%s boss"), *S.Code), S.bBoss, i == 4 || i == 9);
+		TestEqual(*FString::Printf(TEXT("%s region"), *S.Code), S.Region, 1);
+		TestEqual(*FString::Printf(TEXT("%s code"), *S.Code), S.Code, FString::Printf(TEXT("1-%d"), i + 1));
+		TestEqual(*FString::Printf(TEXT("%s boss"), *S.Code), S.bBoss, i == 4);
 	}
 	TestEqual(TEXT("1-4's new name"), EFPStages::Get(3).DisplayName, FString(TEXT("돌문 요새")));
-	TestEqual(TEXT("2-1's new name"), EFPStages::Get(5).DisplayName, FString(TEXT("돌지붕 막사")));
+	TestEqual(TEXT("1-10 ends the run"), EFPStages::Get(9).DisplayName, FString(TEXT("최후의 요새")));
 	return true;
 }
 

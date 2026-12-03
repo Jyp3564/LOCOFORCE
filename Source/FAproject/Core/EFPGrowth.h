@@ -49,9 +49,9 @@ namespace EFPGrowth
 	 *  (AbilityOf, the levels) stay; true puts them back. */
 	constexpr bool bAbilitiesOn = false;
 	constexpr int32 NumWeapons = 2;
-	/** A run is the first this many stages (1-1 .. 1-5, its boss ends it; the user, 2026-12-01). The later stages stay
-	 *  in EFPStages for the dev level and the tests. */
-	constexpr int32 RunStages = 5;
+	/** A run is the first this many stages: 1-1 .. 1-10 (2026-12-03 the user: after the 1-5 boss the run goes on to
+	 *  1-10, an ordinary stage that ends it; was 5 from 2026-12-01). */
+	constexpr int32 RunStages = 10;
 
 	/** Coins a kill pays at ×1. */
 	FAPROJECT_API int32 KillCoins(ETargetKind Kind);
@@ -129,6 +129,8 @@ struct FAPROJECT_API FEFPRun
 	bool NextWeapon(EEFPWeapon& Out) const;
 	/** Gives it; false if it was had already. */
 	bool Grant(EEFPWeapon W);
+	/** The run's one weapon: W and no other (2026-12-03, the user: each character keeps her own). */
+	void OnlyWeapon(EEFPWeapon W);
 
 	bool CanUpgrade(EEFPWeapon W) const;
 	/** 일반 강화 (bSure false; Roll01 in [0, 1), a success when under the chance) or 확정 강화. */

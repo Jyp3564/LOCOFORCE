@@ -28,16 +28,30 @@ struct FEFPTuning
 	float PerfectThreshold = 0.9f;
 	float LaunchSpeeds[3] = { 26.f, 32.f, 38.f };
 	float PowerMultipliers[3] = { 1.f, 1.25f, 1.5f };
-	float LaunchPitch = 20.f;
+	// (20 until 2026-12-03, playtest: "발사 각도가 너무 높음". The launch deck's lip leaves at the same angle:
+	// AEFPLaunchRail::TakeoffDeg.)
+	float LaunchPitch = 10.f;
 
 	// --- Glide ---
 	float GlideGravity = 3.4f;
 	float MaxFallSpeed = 15.f;
 	float MaxForwardSpeed = 45.f;
 	float TurnRate = 60.f;
-	float DiveExtraGravity = 12.f;
-	float DiveForwardAcceleration = 4.f;
-	float DiveMaxFallSpeed = 30.f;
+	// The dive (W). Until 2026-12-03 12 / 4 / 30, no climb cut, the body tipped 25° and the camera unmoved - playtest:
+	// "기수 내리기 효과가 약함: 조작해도 체감이 거의 없음". Now W first kills what is left of the launch's climb
+	// (DiveClimbCut m/s² more while still rising), falls harder and faster, gathers speed up to DiveMaxForwardSpeed
+	// (eased back to MaxForwardSpeed at DiveForwardAcceleration once let go), tips the body DiveModelTilt°, and the
+	// glide camera widens by DiveCamFov° and climbs DiveCamRise m over the body (the trooper drops away below the
+	// reticle), easing in and out at DiveCamEase 1/s. The aim stays where the mouse put it.
+	float DiveExtraGravity = 22.f;
+	float DiveClimbCut = 30.f;
+	float DiveForwardAcceleration = 10.f;
+	float DiveMaxFallSpeed = 40.f;
+	float DiveMaxForwardSpeed = 55.f;
+	float DiveModelTilt = 45.f;
+	float DiveCamFov = 10.f;
+	float DiveCamRise = 1.5f;
+	float DiveCamEase = 4.f;
 	float FlareGravity = 1.5f;
 	float FlareForwardDeceleration = 6.f;
 	float MinForwardSpeed = 12.f;
@@ -91,8 +105,8 @@ struct FEFPTuning
 	                                 // launch deck on the flatcar so its lip is still about 200 m out - 219.6 until the
 	                                 // deck was centred on the car, 2026-11-19, which put the lip 9.3 m further back)
 	float TrainStopTime = 0.6f;      // s: the train eases to a stop when the sortie is confirmed (the user, 11-18)
-	float TrainAltitude = 78.4f;     // train centre above the anchor (72 in the spec; up 6.4 m so the launch deck on the
-	                                 // flatcar has its lip at the spec's 79.8 m)
+	float TrainAltitude = 79.5f;     // train centre above the anchor (72 in the spec; up 7.5 m so the launch deck on the
+	                                 // flatcar has its lip at the spec's 79.8 m - 78.4 until the lip came 1.1 m lower, 2026-12-03)
 	float TrainSpeed = 20.f;         // m/s, counter-clockwise seen from above (Unreal: the bearing yaw decreases)
 	float TrainStartBearing = 180.f; // the spec's front (Unity -Z)
 
@@ -334,8 +348,11 @@ struct FEFPTuning
 	float KatanaReleaseShake = 0.f;
 	float KatanaSnapTurn = 7.f;
 	float KatanaSnapTime = 0.1f;
-	float KatanaImpactVolume = 0.7f;
-	float KatanaImpactPitch = 0.75f;
+	// The cut's thud (the kick's crack, pitched down) and under it the kick's low layer (KickSub at KickSubPitch) -
+	// 0.7 / 0.75 and no low layer until 2026-12-03 (playtest: hits not heavy enough).
+	float KatanaImpactVolume = 0.9f;
+	float KatanaImpactPitch = 0.65f;
+	float KatanaImpactSubVolume = 0.7f;
 
 	// --- Damage ---
 	float CollisionDamageScale = 0.1f;
@@ -778,11 +795,15 @@ struct FEFPTuning
 	// kick: ±KickJolt cm by the grade, dying away (UEFPTimeSubsystem::Jolt; the look only, the body is not moved). The
 	// struck side's own answer to the hit - until now such a stop had the camera's shake and nothing on the thing hit.
 	float KickJolt[3] = { 2.5f, 4.f, 6.f };
-	float KickHitVolume[3] = { 0.8f, 1.f, 1.f };
-	float KickBoomVolume[3] = { 0.5f, 1.f, 1.f };
-	float KickBoomPitch[3] = { 1.1f, 1.f, 0.9f };
-	float KickSubVolume[3] = { 0.f, 0.f, 0.9f };
-	float KickSubPitch = 0.6f;
+	// (2026-12-03, playtest "타격 사운드 약함: 맞을 때 더 묵직한 소리": all pitched down - the crack had no pitch of its own,
+	// the boom was 1.1 / 1 / 0.9 - Normal's boom 0.5 loud, and the low layer, 0.9 on Perfect alone at 0.6, now under
+	// every grade, lower.)
+	float KickHitVolume[3] = { 0.9f, 1.f, 1.f };
+	float KickHitPitch[3] = { 0.85f, 0.8f, 0.72f };
+	float KickBoomVolume[3] = { 0.8f, 1.f, 1.f };
+	float KickBoomPitch[3] = { 0.9f, 0.8f, 0.7f };
+	float KickSubVolume[3] = { 0.6f, 0.8f, 1.f };
+	float KickSubPitch = 0.5f;
 	// Shake as trauma (2026-11-25, 타격감보고서 3순위; Core/EFPTrauma.h). A shake of strength s (s × ShakeAmplitude, as
 	// asked for: the kick's KickShake, the katana's ReleaseShake, the burst's) adds TraumaPerShake × s, which drains
 	// TraumaDecay per real s; the camera turns up to ShakeMaxTurn (pitch, yaw) / ShakeMaxRoll deg and moves up to
@@ -807,7 +828,10 @@ struct FEFPTuning
 	float BreakVolume[3] = { 0.55f, 0.6f, 0.7f }; // glass, wood, stone
 	float BreakPitch[3] = { 1.5f, 1.f, 0.9f };
 	int32 BreakVoices = 6;
-	float KillVolume = 0.8f;
+	float KillVolume = 0.9f;
+	// Under every kill a low body thud (KillThud: the punch at KillThudPitch; 2026-12-03, playtest: hits not heavy enough).
+	float KillThudVolume = 0.8f;
+	float KillThudPitch = 0.55f;
 	float BlastVolume = 1.f;
 	int32 CollapseBreaks = 2;
 	float CollapseWindow = 0.6f;

@@ -12,6 +12,8 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Stage/EFPStage.h"
+#include "Stage/EFPStageData.h"
 
 namespace
 {
@@ -93,10 +95,10 @@ void AEFPToonLook::ApplyToStage(AActor* Stage)
 	UMaterialInterface* RealSand = LoadObject<UMaterialInterface>(nullptr, RealSandPath);
 	UMaterialInterface* AnimeSand = LoadObject<UMaterialInterface>(nullptr, AnimeSandPath);
 	TInlineComponentArray<UMeshComponent*> Comps(Stage);
-	// The island (region 1 only) puts the sea's shallows and surf round it; the harbour has open water up to its quay.
+	// The island puts the sea's shallows and surf round it - or the two middle-sized ones round each (2026-12-03).
 	bool bIsland = false;
 	for (const UMeshComponent* C : Comps)
-		bIsland |= C && C->GetName() == TEXT("Island");
+		bIsland |= C && C->GetName().StartsWith(TEXT("Island"));
 	for (UMeshComponent* C : Comps)
 	{
 		if (!C) continue;
@@ -108,7 +110,21 @@ void AEFPToonLook::ApplyToStage(AActor* Stage)
 			{
 				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(AnimeSea, C);
 				M->SetScalarParameterValue(TEXT("IslandOn"), bIsland ? 1.f : 0.f);
-				M->SetVectorParameterValue(TEXT("IslandCenter"), FLinearColor(Stage->GetActorLocation()));
+				// (each island's centre in the world, its flat radius, beach scale and coast phase; a second one or none)
+				TArray<FEFPIslandDef> Isles;
+				if (const AEFPStage* St = Cast<AEFPStage>(Stage); St && St->GetStageDef()) Isles = AEFPStage::IslandsOf(*St->GetStageDef());
+				if (Isles.Num() == 0) Isles.Add(FEFPIslandDef());
+				for (int32 I = 0; I < 2; I++)
+				{
+					const FEFPIslandDef Isle = Isles.IsValidIndex(I) ? Isles[I] : FEFPIslandDef();
+					const FString Pre = I == 0 ? TEXT("Island") : TEXT("Island2");
+					const FVector At = Stage->GetActorTransform().TransformPosition(EFP::ToUE(FVector(Isle.X, 0, Isle.Z)));
+					M->SetVectorParameterValue(*(Pre + TEXT("Center")), FLinearColor(At));
+					M->SetScalarParameterValue(*(Pre + TEXT("Flat")), Isle.FlatM);
+					M->SetScalarParameterValue(*(Pre + TEXT("Beach")), Isle.BeachScale);
+					M->SetScalarParameterValue(*(Pre + TEXT("Phase")), Isle.Phase);
+				}
+				M->SetScalarParameterValue(TEXT("Island2On"), Isles.Num() > 1 ? 1.f : 0.f);
 				C->SetMaterial(0, M);
 				// The painted sea is unlit, so Lumen took it for a light: in Lumen's own captures its exposure-divided
 				// colour blew up, and the bad light spread over the beach and palm undersides as black blotches that
@@ -121,7 +137,7 @@ void AEFPToonLook::ApplyToStage(AActor* Stage)
 				C->SetAffectDynamicIndirectLighting(true);
 			}
 		}
-		else if (C->GetName() == TEXT("Island") && AnimeSand && RealSand)
+		else if (C->GetName().StartsWith(TEXT("Island")) && AnimeSand && RealSand)
 		{
 			if (bEnabled && Now == RealSand) C->SetMaterial(0, AnimeSand);
 			else if (!bEnabled && Now == AnimeSand) C->SetMaterial(0, RealSand);

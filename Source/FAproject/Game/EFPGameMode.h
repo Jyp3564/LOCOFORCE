@@ -161,6 +161,10 @@ public:
 	double GetWeaponChangeTime() const { return WeaponChangeTime; }
 	/** More than one weapon had in the run (the kick to start with; the katana from the first clear on). */
 	bool HasWeaponSelect() const;
+	/** The playing character's one weapon (2026-12-03: 무대 류 the kick, 할머니 the katana). */
+	EEFPWeapon CharacterWeapon() const;
+	/** Tests and dev: play as this character from here - her body, her weapon, a fresh run. */
+	void PlayAs(int32 InCharacterIndex);
 
 	/**
 	 * The character select, before the first stage (the user, 2026-11-24): A / D, the arrows, Q / E or the wheel step

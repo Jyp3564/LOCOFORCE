@@ -28,7 +28,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPStagesSettleUndamaged, "EFP.World.StagesSta
 bool FEFPStagesSettleUndamaged::RunTest(const FString&)
 {
 	// v2 principle 2: nothing moves for 5 s after the load (the movers aside), nothing is damaged, nobody dies.
-	const int32 Expected[] = { 4, 5, 6, 5, 2, 6, 7, 6, 8, 3 }; // (1-3..2-4: + towers in front and behind, 11-26) // v5 (2026-11-21); 1-5 the Demon Bull's head (2026-11-25) and weapon (11-26); 1-2 two towers 3 + 2 (11-26)
+	const int32 Expected[] = { 4, 5, 6, 5, 2, 6, 7, 8, 7, 9 }; // (1-6..1-10 of the region's buildings, 2026-12-03) // (1-3..2-4: + towers in front and behind, 11-26) // v5 (2026-11-21); 1-5 the Demon Bull's head (2026-11-25) and weapon (11-26); 1-2 two towers 3 + 2 (11-26)
 	FEFPTestWorld W;
 	for (int32 i = 0; i < EFPStages::Num(); i++)
 	{
@@ -314,7 +314,8 @@ bool FEFPStageAims::RunTest(const FString&)
 		// (11-26: +1 for 1-1's back tower's floor, +2 for 1-3..2-4's front and back towers' floors; 1-2: two towers' first
 		// floors, glass lookout decks; 2-4: the glass rooms; 11-27: 1-3's two wooden stringers under its bridge)
 		{ 0, 5, 0, false }, { 1, 2, 0, true }, { 2, 8, 0, false }, { 3, 6, 0, false },
-		{ 5, 5, 0, false }, { 6, 2, 4, false }, { 7, 6, 0, false }, { 8, 3, 0, true },
+		// (2026-12-03: 1-6..1-10 of those buildings - their keys add up; glass where a watchtower stands)
+		{ 5, 5, 0, true }, { 6, 10, 0, false }, { 7, 3, 0, true }, { 8, 10, 0, false }, { 9, 6, 0, true },
 	};
 	for (const FWant& Want : Wants)
 	{
@@ -349,15 +350,18 @@ bool FEFPStageAims::RunTest(const FString&)
 				TestFalse(TEXT("zone paint never collides"), C->IsCollisionEnabled());
 				TestTrue(TEXT("zone paint lies flat on the quay"), C->Bounds.Origin.Z - C->Bounds.BoxExtent.Z > -0.1 && C->Bounds.Origin.Z + C->Bounds.BoxExtent.Z < 2.0);
 			}
-		TestEqual(*FString::Printf(TEXT("%s zone paint"), *S.Code), Paint, 5);
+		const TArray<FBox2D> Boxes = AEFPStage::ZoneBoxes(S);
+		TestEqual(*FString::Printf(TEXT("%s zone paint (5 a zone, a zone an island)"), *S.Code), Paint, 5 * Boxes.Num());
+		TestEqual(*FString::Printf(TEXT("%s a zone an island"), *S.Code), Boxes.Num(), FMath::Max(1, S.Islands.Num()));
 		for (const AEFPDamageableBody* B : W.Stage->GetBodies())
 		{
 			const FVector L = W.Stage->GetActorTransform().InverseTransformPosition(B->GetActorLocation()) / EFP::M; // UE axes, m
 			TestTrue(*FString::Printf(TEXT("%s %s inside the zone"), *S.Code, *B->GetName()), Zone.IsInside(FVector2D(L.Y, L.X)));
 		}
-		// On the ground under all of it: the island's flat, the quay or the pier (a trace straight down at each corner
-		// meets ground at y 0, not the sea at -2).
-		for (const FVector2D& K : { Zone.Min, Zone.Max, FVector2D(Zone.Min.X, Zone.Max.Y), FVector2D(Zone.Max.X, Zone.Min.Y) })
+		// On the ground under each zone: its island's flat (a trace straight down at each corner meets ground at y 0, not
+		// the sea at -2).
+		for (const FBox2D& ZB : Boxes)
+		for (const FVector2D& K : { ZB.Min, ZB.Max, FVector2D(ZB.Min.X, ZB.Max.Y), FVector2D(ZB.Max.X, ZB.Min.Y) })
 		{
 			FHitResult Hit;
 			FCollisionObjectQueryParams Q;
@@ -369,7 +373,6 @@ bool FEFPStageAims::RunTest(const FString&)
 		}
 	}
 	TestFalse(TEXT("1-5 keeps its ground bare"), EFPStages::Get(4).bZone);
-	TestFalse(TEXT("2-5 keeps its quay bare"), EFPStages::Get(9).bZone);
 	return true;
 }
 
@@ -398,33 +401,36 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPRingOut, "EFP.World.TargetInTheSeaDiesAtOnc
 bool FEFPRingOut::RunTest(const FString&)
 {
 	FEFPTestWorld W;
-	W.Stage->BuildStage(5); // 2-1, harbour
+	W.Stage->BuildStage(5); // 1-6, two islands with the sea between (2-1's harbour until 2026-12-03)
 	W.Step(0.1f);
 	int32 RingOuts = 0;
 	W.Stage->OnRingOut.AddLambda([&](AEFPTarget*) { RingOuts++; });
 	for (AEFPDamageableBody* B : TArray<TObjectPtr<AEFPDamageableBody>>(W.Stage->GetBodies()))
 		if (AEFPTarget* T = Cast<AEFPTarget>(B))
 		{
-			// Into the water between the quays (z 4.5..30), below y -1.
-			T->SetActorLocation(W.Stage->SpecToWorld(FVector(0, -1.5f, 15)), false, nullptr, ETeleportType::TeleportPhysics);
+			// Into the water between the two islands (x ±14), below y -1.
+			T->SetActorLocation(W.Stage->SpecToWorld(FVector(0, -1.5f, 0)), false, nullptr, ETeleportType::TeleportPhysics);
 			break;
 		}
 	W.Step(0.1f);
 	TestEqual(TEXT("ring-outs"), RingOuts, 1);
-	TestEqual(TEXT("left"), W.Stage->RemainingTargets(), 5); // (v5 2-1: four on its two roofs; the towers' two, 11-26)
+	TestEqual(TEXT("left"), W.Stage->RemainingTargets(), 5); // (1-6: the hideout's three and the tower's three)
 	W.Stage->ClearStage();
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPHarbourGround, "EFP.World.HarbourGroundAndSceneryFollowTheStage", WorldFlags)
-bool FEFPHarbourGround::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPTwoIslands, "EFP.World.TwoIslandsWithTheSeaBetween", WorldFlags)
+bool FEFPTwoIslands::RunTest(const FString&)
 {
-	// v2 region 2: 2-3 stands at the end of a pier (land in front, water behind and both sides), 2-5's ship lies off
-	// the quay with water round it, the others on the quay. Only the quays are there (2026-11-21): the box containers,
-	// warehouse and gantry read as things to hit and came out, and there are no decor tanks.
-	for (int32 Stage = 5; Stage < EFPStages::Num(); Stage++)
+	// 1-6 and 1-9 (2026-12-03, the user: "무인도가 중간 크기 무인도 2개라던가"): two middle-sized islands, a building
+	// on each - flat at 0 round each one's middle, the sea at -2 between them, a beach on each, a zone each and every
+	// palm, rock and bush clear of what is to be hit. (Region 2's harbour test stood here until it went, the same day.)
+	int32 TwoIslandStages = 0;
+	for (int32 Stage = 0; Stage < EFPStages::Num(); Stage++)
 	{
 		const FEFPStageDef& S = EFPStages::Get(Stage);
+		if (S.Islands.Num() < 2) continue;
+		TwoIslandStages++;
 		FEFPTestWorld W;
 		W.Stage->BuildStage(Stage);
 		auto GroundY = [&](float X, float Z)
@@ -436,32 +442,42 @@ bool FEFPHarbourGround::RunTest(const FString&)
 			return W.World->LineTraceSingleByObjectType(Hit, From, To, Q)
 				? (float)(W.Stage->GetActorTransform().InverseTransformPosition(Hit.ImpactPoint).Z / EFP::M) : -100.f;
 		};
-		TestNearlyEqual(*(S.Code + TEXT(" quay behind the trooper's front")), GroundY(0, -18), 0.f, 0.02f);
-		TestNearlyEqual(*(S.Code + TEXT(" water between the quays")), GroundY(-40, 20), -2.f, 0.05f);
-		if (Stage == 7)
+		const FEFPIslandDef& A = S.Islands[0];
+		const FEFPIslandDef& B = S.Islands[1];
+		for (const FEFPIslandDef& I : S.Islands)
 		{
-			TestNearlyEqual(TEXT("2-3 on the pier"), GroundY(0, 0), 0.f, 0.02f);
-			// (the pier runs out to z 12 since 2026-11-26, to hold the stilt tower behind the crane)
-			TestNearlyEqual(TEXT("2-3 the pier's end"), GroundY(3.5f, 11.8f), 0.f, 0.02f);
-			TestNearlyEqual(TEXT("2-3 water behind"), GroundY(3.5f, 12.4f), -2.f, 0.05f);
-			TestNearlyEqual(TEXT("2-3 water on the +X side"), GroundY(7.4f, 0), -2.f, 0.05f);
-			TestNearlyEqual(TEXT("2-3 water on the -X side"), GroundY(-7.4f, 0), -2.f, 0.05f);
+			TestNearlyEqual(*FString::Printf(TEXT("%s flat at an island's middle (%.0f, %.0f)"), *S.Code, I.X, I.Z), GroundY(I.X, I.Z), 0.f, 0.02f);
+			TestEqual(*FString::Printf(TEXT("%s the height there"), *S.Code), AEFPStage::GroundHeightM(S, I.X, I.Z), 0.f);
+			TestTrue(*FString::Printf(TEXT("%s middle-sized"), *S.Code), I.FlatM < 10.f);
 		}
-		else if (Stage == 9)
-			TestNearlyEqual(TEXT("2-5 water between the quay and the hull"), GroundY(-6, 1.25f), -2.f, 0.05f);
-		else
-			TestNearlyEqual(*(S.Code + TEXT(" quay round the structure")), GroundY(0, 7.5f), 0.f, 0.02f);
-
+		const float MidX = (A.X + B.X) * 0.5f, MidZ = (A.Z + B.Z) * 0.5f;
+		TestNearlyEqual(*FString::Printf(TEXT("%s the sea between"), *S.Code), GroundY(MidX, MidZ), -2.f, 0.05f);
+		TestTrue(*FString::Printf(TEXT("%s under the sea between, by the numbers"), *S.Code), AEFPStage::GroundHeightM(S, MidX, MidZ) < -2.f);
+		TestNearlyEqual(*FString::Printf(TEXT("%s the open sea"), *S.Code), GroundY(0.f, 60.f), -2.f, 0.05f);
+		int32 Islands = 0;
 		TInlineComponentArray<UPrimitiveComponent*> Comps(W.Stage);
+		const TArray<FBox2D> Zones = AEFPStage::ZoneBoxes(S);
 		for (const UPrimitiveComponent* C : Comps)
 		{
 			const FString Name = C->GetName();
-			TestFalse(*FString::Printf(TEXT("%s no decor tank (%s)"), *S.Code, *Name), Name.StartsWith(TEXT("GasTank")));
-			TestFalse(*FString::Printf(TEXT("%s no box scenery (%s)"), *S.Code, *Name),
-				Name.StartsWith(TEXT("Container")) || Name.StartsWith(TEXT("Warehouse")) || Name.StartsWith(TEXT("Crane")));
+			if (Name.StartsWith(TEXT("Island")) && !Name.StartsWith(TEXT("IslandProp")))
+			{
+				Islands++;
+				TestEqual(TEXT("an island is ground"), (int32)C->GetCollisionObjectType(), (int32)EFPCollision::Ground);
+			}
+			if (Name.StartsWith(TEXT("Palm_")) || Name.StartsWith(TEXT("Rock_")) || Name.StartsWith(TEXT("Bush_")))
+			{
+				TestFalse(*FString::Printf(TEXT("%s %s never collides"), *S.Code, *Name), C->IsCollisionEnabled());
+				const FVector L = W.Stage->GetActorTransform().InverseTransformPosition(C->GetComponentLocation()) / EFP::M;
+				if (Name.StartsWith(TEXT("Palm_")))
+					for (const FBox2D& Z : Zones)
+						TestFalse(*FString::Printf(TEXT("%s %s stands outside the zones"), *S.Code, *Name), Z.IsInside(FVector2D(L.Y, L.X)));
+			}
 		}
+		TestEqual(*FString::Printf(TEXT("%s two island meshes"), *S.Code), Islands, 2);
 		W.Stage->ClearStage();
 	}
+	TestEqual(TEXT("1-6 and 1-9"), TwoIslandStages, 2);
 	return true;
 }
 
@@ -479,9 +495,11 @@ bool FEFPRegion1Island::RunTest(const FString&)
 		const float A = UE_TWO_PI * J / 16.f;
 		TestTrue(TEXT("under the sea 80 m out, every way"), AEFPStage::IslandHeightM(80.f * FMath::Cos(A), 80.f * FMath::Sin(A)) < -2.f);
 	}
-	for (int32 Stage = 0; Stage < 5; Stage++)
+	// (every stage on the one big island: 1-6 and 1-9 stand on two middle-sized ones, EFP.World.TwoIslands)
+	for (int32 Stage = 0; Stage < EFPStages::Num(); Stage++)
 	{
 		const FEFPStageDef& S = EFPStages::Get(Stage);
+		if (S.Islands.Num() > 0) continue;
 		FEFPTestWorld W;
 		W.Stage->BuildStage(Stage);
 		bool bIsland = false;
@@ -540,7 +558,7 @@ bool FEFPIslandStoneIsRock::RunTest(const FString&)
 			if (L && L->GetStaticMesh()) Out.Add(L->GetStaticMesh()->GetName());
 		return Out;
 	};
-	for (const int32 Stage : { 0, 1, 2, 3, 5 })
+	for (const int32 Stage : { 0, 1, 2, 3, 6, 8 })
 	{
 		const FEFPStageDef& S = EFPStages::Get(Stage);
 		FEFPTestWorld W;

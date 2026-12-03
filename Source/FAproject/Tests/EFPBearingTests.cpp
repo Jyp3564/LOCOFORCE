@@ -158,14 +158,128 @@ namespace
 			Plan.Add(KickAt(TEXT("direct ") + T.Name, Bearing, *T.Name, Pitch, { *T.Name }, 7.f));
 	}
 
-	/** How far out along z the stilt towers in front of and behind the main building stand (1-3..2-4, 11-26); 0: none. */
+	/**
+	 * A building of 1-6..1-10 (2026-12-03, the user: those stages out of the buildings already made): where it stands,
+	 * its key move from a bearing - Variant 0 the way its own stage is solved, 1 the other - and the guards it holds up.
+	 * A row (two or three watchtowers in a line along x) is one more: one level kick along it where the bearing lines up
+	 * with it (within 15°), made before the towers in it.
+	 */
+	struct FBuilding
+	{
+		FVector2D C;
+		TFunction<FMove(float, int32)> Key;
+		TArray<FString> Guards;
+		bool bRowAlongX = false;
+	};
+
+	FMove WithNeeds(FMove M, const TArray<FString>& Guards) { M.Needs = Guards; return M; }
+
+	FBuilding HideoutAt(float X, float Z)
+	{
+		return { FVector2D(X, Z), [X, Z](float B, int32 V)
+			{
+				return V == 0 ? Kick(TEXT("hideout pillars"), B, PairAim({ { X - 1.5f, Z - 1.5f }, { X - 1.5f, Z + 1.5f }, { X + 1.5f, Z - 1.5f }, { X + 1.5f, Z + 1.5f } }, B, 1.65f), 12.f, {}, 10.f)
+					: Kick(TEXT("hideout slab"), B, FVector(X, 4.25f, Z), 0.f, {}, 8.f);
+			}, { TEXT("Target_A"), TEXT("Target_F2"), TEXT("Target_Top") } };
+	}
+	FBuilding WatchtowerAt(const TCHAR* Side, float X, float Z, bool bTall)
+	{
+		const FString S = Side;
+		TArray<FString> Guards = { FString::Printf(TEXT("Target_%s_Floor1"), Side), FString::Printf(TEXT("Target_%s_Top"), Side) };
+		if (bTall) Guards.Add(FString::Printf(TEXT("Target_%s_Floor2"), Side));
+		return { FVector2D(X, Z), [S, X, Z](float B, int32 V)
+			{
+				return V == 0 ? Kick(TEXT("floor 1 ") + S, B, FVector(X, 2.5f, Z), 20.f, {}, 10.f)
+					: Kick(TEXT("floor 1 level ") + S, B, FVector(X, 3.2f, Z), 0.f, {}, 8.f);
+			}, Guards };
+	}
+	FBuilding BridgeAt(float X, float Z)
+	{
+		return { FVector2D(X, Z), [X, Z](float B, int32 V)
+			{
+				return V == 0 ? Kick(TEXT("piers"), B, PairAim({ { X - 4.5f, Z - 1.2f }, { X - 4.5f, Z + 1.2f }, { X + 4.5f, Z - 1.2f }, { X + 4.5f, Z + 1.2f } }, B, 1.9f), 10.f, {}, 10.f)
+					: Kick(TEXT("stringers"), B, FVector(X, 3.8f, Z), 0.f, {}, 8.f);
+			}, { TEXT("Target_Armored"), TEXT("Target_Hut_W"), TEXT("Target_Hut_E"), TEXT("Target_Roof_E") } };
+	}
+	FBuilding GateAt(float X, float Z)
+	{
+		return { FVector2D(X, Z), [X, Z](float B, int32 V)
+			{
+				return Kick(TEXT("gate posts"), B, PairAim({ { X - 1.8f, Z - 1.2f }, { X - 1.8f, Z + 1.2f }, { X + 1.8f, Z - 1.2f }, { X + 1.8f, Z + 1.2f } }, B,
+					V == 0 ? 3.6f : 4.4f), V == 0 ? 10.f : 0.f, {}, 10.f);
+			}, { TEXT("Target_Big"), TEXT("Target_Gate"), TEXT("Target_Top") } };
+	}
+	FBuilding RowAlongX(float Z, std::initializer_list<FBuilding> Towers)
+	{
+		FBuilding R;
+		R.bRowAlongX = true;
+		float MinX = 1e9f, MaxX = -1e9f;
+		for (const FBuilding& T : Towers)
+		{
+			R.Guards.Append(T.Guards);
+			MinX = FMath::Min(MinX, (float)T.C.X);
+			MaxX = FMath::Max(MaxX, (float)T.C.X);
+		}
+		R.C = FVector2D((MinX + MaxX) * 0.5f, Z);
+		R.Key = [Z](float B, int32) { return Kick(TEXT("along the row"), B, FVector(0, 3.2f, Z), 0.f, {}, 8.f); };
+		return R;
+	}
+
+	/** 1-6..1-10's buildings (EFPStageData.cpp). */
+	TArray<FBuilding> LaterBuildings(int32 Stage)
+	{
+		switch (Stage)
+		{
+		case 5: return { HideoutAt(-14.f, 0), WatchtowerAt(TEXT("E"), 14.f, 0, true) };
+		case 6: return { BridgeAt(0, -6.5f), GateAt(0, 6.5f) };
+		case 7:
+		{
+			const FBuilding W = WatchtowerAt(TEXT("W"), -7.f, 0, true), M = WatchtowerAt(TEXT("M"), 0, 0, false), E = WatchtowerAt(TEXT("E"), 7.f, 0, true);
+			return { RowAlongX(0, { W, M, E }), W, M, E };
+		}
+		case 8: return { BridgeAt(-13.f, -7.f), GateAt(13.f, 7.f) };
+		case 9:
+		{
+			const FBuilding W = WatchtowerAt(TEXT("W"), -3.5f, 5.f, true), E = WatchtowerAt(TEXT("E"), 3.5f, 5.f, true);
+			return { GateAt(0, -3.5f), RowAlongX(5.f, { W, E }), W, E };
+		}
+		default: return {};
+		}
+	}
+
+	/**
+	 * 1-6..1-10's plan: each building's key, the nearer first (a row where it lines up, before its towers), then each
+	 * building's other way for what still stands. Every move skipped once its building's guards are down.
+	 */
+	void LaterPlan(TArray<FMove>& P, int32 Stage, float B, int32 Variant)
+	{
+		const FVector O = OutOf(B);
+		const FVector2D OutXZ(O.X, O.Z);
+		TArray<FBuilding> Bs = LaterBuildings(Stage);
+		TArray<TPair<float, int32>> Order;
+		for (int32 I = 0; I < Bs.Num(); I++)
+		{
+			if (Bs[I].bRowAlongX && FMath::Abs(O.X) < 0.966f) continue; // (lines up with x within 15°)
+			// (a row goes before the nearest of its towers)
+			float Near = FVector2D::DotProduct(Bs[I].C, OutXZ);
+			if (Bs[I].bRowAlongX)
+				for (const FBuilding& T : Bs)
+					if (!T.bRowAlongX && FMath::Abs(T.C.Y - Bs[I].C.Y) < 0.1f) Near = FMath::Max(Near, (float)FVector2D::DotProduct(T.C, OutXZ) + 0.01f);
+			Order.Emplace(Near, I);
+		}
+		Order.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& C) { return A.Key > C.Key; });
+		for (const TPair<float, int32>& K : Order) P.Add(WithNeeds(Bs[K.Value].Key(B, Variant), Bs[K.Value].Guards));
+		for (const TPair<float, int32>& K : Order)
+			if (!Bs[K.Value].bRowAlongX) P.Add(WithNeeds(Bs[K.Value].Key(B, 1 - Variant), Bs[K.Value].Guards));
+	}
+
+	/** How far out along z the stilt towers in front of and behind the main building stand (1-3, 1-4, 11-26); 0: none. */
 	float SideTowerZ(int32 Stage)
 	{
 		switch (Stage)
 		{
 		case 2: return 6.5f;
-		case 3: case 5: case 6: case 7: return 7.f;
-		case 8: return 7.5f;
+		case 3: return 7.f;
 		default: return 0.f;
 		}
 	}
@@ -219,36 +333,9 @@ namespace
 			P.Add(KickAt(TEXT("weapon"), B, TEXT("WeakPoint_Weapon"), 0.f, { TEXT("WeakPoint_Weapon") }, 8.f));
 			break;
 		}
-		case 5: // 2-1: one cut through the three ground posts (three aims), else a kick into the stone roof's side
-			if (Variant < 3)
-				P.Add(Slash(TEXT("cut posts"), B, Variant == 0 ? InnerSide({ { -1.f, -0.9f }, { 1.f, -0.9f }, { 0.f, 1.f } }, B, 1.8f) : Variant == 1 ? FVector(0, 1.8f, 0) : FVector(0, 1.0f, 0), {}));
-			else
-				P.Add(Kick(TEXT("roof"), B, FVector(0, 3.15f, 0), 30.f, {}, 10.f));
+		case 5: case 6: case 7: case 8: case 9: // 1-6..1-10 (2026-12-03): a building a move, the nearer first (LaterPlan)
+			LaterPlan(P, Stage, B, Variant);
 			break;
-		case 6: // 2-2: the top tank from above (it shows from every side)
-			P.Add(KickAt(TEXT("top tank"), B, TEXT("Tank_4"), Variant == 0 ? 30.f : 50.f, {}, 8.f));
-			P[0].AimOffset = FVector(0, 0.4f, 0);
-			break;
-		case 7: // 2-3: two legs in a line over the big one's head, else the lower deck's side
-			if (Variant == 0)
-				P.Add(Kick(TEXT("legs"), B, PairAim({ { -1.f, -1.f }, { -1.f, 1.f }, { 1.f, -1.f }, { 1.f, 1.f } }, B, 4.15f, 1.9f), 16.f, {}, 10.f));
-			else
-				P.Add(Kick(TEXT("deck"), B, FVector(0, 7.2f, 0), 0.f, {}, 8.f));
-			break;
-		case 8: // 2-4: through the first room's glass into its floor, else level into the floor's side
-			P.Add(Variant == 0 ? Kick(TEXT("floor 1"), B, FVector(0, 6.15f, 0), 30.f, {}, 10.f) : Kick(TEXT("floor 1 level"), B, FVector(0, 7.25f, 0), 0.f, {}, 8.f));
-			break;
-		case 9: // 2-5 Ⓦ: the bridge from the 0° window, the hull from the 180° one (the bearing given is not used)
-		{
-			// (the bridge line is 115: Good from 40 m, Normal from 60 m - the doc's numbers - so Normal comes in higher)
-			P.Add(Kick(TEXT("bridge"), 0.f, FVector(6, 9.2f, 6.9f), 0.f, { TEXT("WeakPoint_Bridge_Front"), TEXT("WeakPoint_Bridge_Back") }, 12.f));
-			if (G == EGaugeGrade::Normal) P.Last().Alt = 1.25f;
-			FMove Hull = KickAt(TEXT("hull"), 180.f, TEXT("WeakPoint_Hull"), 0.f, { TEXT("WeakPoint_Hull") }, 12.f);
-			// (every grade waits for the plate to clear since 11-27: a kick needs 240 to break stone, past any +0 kick)
-			Hull.Timing = TEXT("함체 장갑");
-			P.Add(Hull);
-			break;
-		}
 		default:
 			break;
 		}
@@ -380,8 +467,8 @@ namespace
 		return R;
 	}
 
-	/** Ways to aim a stage's key move (StandardPlan's Variant): v5's other keys, 2-1's three cuts and its roof kick. */
-	int32 NumVariants(int32 Stage) { return Stage == 4 || Stage == 9 ? 1 : Stage == 5 ? 4 : 2; }
+	/** Ways to aim a stage's key move (StandardPlan's Variant): v5's other keys (1-6..1-10: each building's). */
+	int32 NumVariants(int32 Stage) { return Stage == 4 ? 1 : 2; }
 
 	/** The 24 bearings' marks in a row: O cleared within the stage's MinMoves, o within 3 attempts, . not. */
 	FString Row(const TArray<FRunResult>& Runs, int32 MinMoves)
@@ -402,7 +489,8 @@ namespace
 		// is held to two; where one did it shows as O in the row.
 		// (11-26: 1-1 has a back tower too: two. 1-3..2-4 have three buildings: the main key and the two towers along z
 		// is two - MinMoves - where the bearing lines up with z, a kick a building elsewhere: held to three.)
-		const int32 Hold = Stage <= 1 ? 2 : SideTowerZ(Stage) > 0.f ? 3 : S.MinMoves;
+		// (1-6..1-10, 2026-12-03: two or three buildings, a move each unless a row lines up - held to the three sorties.)
+		const int32 Hold = Stage <= 1 ? 2 : SideTowerZ(Stage) > 0.f || Stage >= 5 ? 3 : S.MinMoves;
 		for (const EGaugeGrade G : Grades)
 		{
 			TArray<FRunResult> Runs;
@@ -497,10 +585,6 @@ namespace
 			case 1: return { FVector(0, 3.2f, 0), FVector(0, 2.f, 0) }; // 1-2's two towers (11-26): rarely both in one cut
 			case 2: return { FVector(O.X > 0.2f ? 4.5f : -4.5f, 2.f, 0), FVector(0, 4.3f, 0) };
 			case 3: return { InnerSide({ { -1.8f, -1.2f }, { -1.8f, 1.2f }, { 1.8f, -1.2f }, { 1.8f, 1.2f } }, B, 2.8f), FVector(0, 4.f, 0) };
-			case 5: return { InnerSide({ { -1.f, -0.9f }, { 1.f, -0.9f }, { 0.f, 1.f } }, B, 1.8f), FVector(0, 1.8f, 0), FVector(0, 1.0f, 0) };
-			case 6: return { FVector(0.6f, 10.7f, 0), FVector(0, 0.5f, 0) };
-			case 7: return { InnerSide({ { -1.f, -1.f }, { -1.f, 1.f }, { 1.f, -1.f }, { 1.f, 1.f } }, B, 4.15f), FVector(0, 7.2f, 0) };
-			case 8: return { FVector(0, 7.25f, 0), FVector(0, 8.7f, 0) };
 			default: return {};
 			}
 		};
@@ -522,10 +606,6 @@ namespace
 			Row += bOk ? TEXT("+") : TEXT(".");
 			Cleared += bOk ? 1 : 0;
 		}
-		// 2-1 is the katana's own stage: one cut brought the barracks down from all 24 until the stilt tower in front
-		// (2026-11-26, three buildings a stage) - a level cut from 15° and 330-345° meets its legs first. Held to 21.
-		if (Stage == 5)
-			Test.TestTrue(*FString::Printf(TEXT("%s katana (Normal) brings the barracks down in one cut from %d bearings (21 or more)"), *S.Code, Cleared), Cleared >= 21);
 		Test.AddInfo(FString::Printf(TEXT("%s katana, one Normal cut  %s"), *S.Code, *Row));
 	}
 
@@ -544,18 +624,11 @@ namespace
 			Test.AddInfo(FString::Printf(TEXT("1-2 both towers in one flat kick (Normal)  %s"), *R));
 			break;
 		}
-		case 9: // 2-5: the bridge line (Good) and the hull (Perfect) from each bearing
+		case 7: // 1-8 (2026-12-03): where one flat Good kick along the row takes all three towers (recorded)
 		{
-			auto Bridge = [](float B) { return Kick(TEXT("bridge"), B, FVector(6, 9.2f, 6.9f), 0.f, {}, 12.f); };
-			const FString RB = ProbeRow(Stage, Bridge, EGaugeGrade::Good, [](FReplayWorld& W)
-				{ return !W.Find(TEXT("WeakPoint_Bridge_Front")) && !W.Find(TEXT("WeakPoint_Bridge_Back")); }, Worked);
-			Test.AddInfo(FString::Printf(TEXT("2-5 bridge, both (Good)        %s"), *RB));
-			CheckWindowHolds(Test, S, TEXT("함교"), Worked);
-			// (waiting for the plate's gap at every grade since 11-27: a kick needs 240 to break stone)
-			auto Hull = [](float B) { FMove M = KickAt(TEXT("hull"), B, TEXT("WeakPoint_Hull"), 0.f, {}, 12.f); M.Timing = TEXT("함체 장갑"); return M; };
-			const FString RH = ProbeRow(Stage, Hull, EGaugeGrade::Perfect, [](FReplayWorld& W) { return !W.Find(TEXT("WeakPoint_Hull")); }, Worked);
-			Test.AddInfo(FString::Printf(TEXT("2-5 hull (Perfect, at the gap)  %s"), *RH));
-			CheckWindowHolds(Test, S, TEXT("함체"), Worked);
+			auto Row = [](float B) { return Kick(TEXT("along the row"), B, FVector(0, 3.2f, 0), 0.f, {}, 8.f); };
+			const FString R = ProbeRow(Stage, Row, EGaugeGrade::Good, [](FReplayWorld& W) { return W.Stage->RemainingTargets() == 0; }, Worked);
+			Test.AddInfo(FString::Printf(TEXT("1-8 all three towers in one flat kick (Good)  %s"), *R));
 			break;
 		}
 		default:
@@ -570,11 +643,11 @@ EFP_BEARING_TEST(FEFPBearings1_2, "1_2", 1)
 EFP_BEARING_TEST(FEFPBearings1_3, "1_3", 2)
 EFP_BEARING_TEST(FEFPBearings1_4, "1_4", 3)
 EFP_BEARING_TEST(FEFPBearings1_5, "1_5", 4)
-EFP_BEARING_TEST(FEFPBearings2_1, "2_1", 5)
-EFP_BEARING_TEST(FEFPBearings2_2, "2_2", 6)
-EFP_BEARING_TEST(FEFPBearings2_3, "2_3", 7)
-EFP_BEARING_TEST(FEFPBearings2_4, "2_4", 8)
-EFP_BEARING_TEST(FEFPBearings2_5, "2_5", 9)
+EFP_BEARING_TEST(FEFPBearings1_6, "1_6", 5)
+EFP_BEARING_TEST(FEFPBearings1_7, "1_7", 6)
+EFP_BEARING_TEST(FEFPBearings1_8, "1_8", 7)
+EFP_BEARING_TEST(FEFPBearings1_9, "1_9", 8)
+EFP_BEARING_TEST(FEFPBearings1_10, "1_10", 9)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEFPReplayDeterminism, "FAproject.Bearings.SameSolutionTenTimesSameResult", ReplayFlags)
 bool FEFPReplayDeterminism::RunTest(const FString&)

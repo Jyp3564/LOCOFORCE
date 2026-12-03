@@ -17,6 +17,15 @@ namespace
 	{
 		return A && A->GetWorld() ? A->GetWorld()->GetAuthGameMode<AEFPGameMode>() : nullptr;
 	}
+
+	// Flying: the mouse held by the game, the cursor hidden. A click that finds the viewport without the mouse captured
+	// (after the Esc menu, a result screen, the window losing focus, ...) still counts: FInputModeGameOnly's default
+	// (bConsumeCaptureMouseDown) spent that click on taking the capture back - the attack click that "did nothing"
+	// (playtest 2026-12-03: "마우스를 막 움직인 직후 클릭하면 발사가 안 됨"). SceneViewport.cpp OnMouseButtonDown.
+	FInputModeGameOnly GameInputMode()
+	{
+		return FInputModeGameOnly().SetConsumeCaptureMouseDown(false);
+	}
 }
 
 AEFPPlayerController::AEFPPlayerController()
@@ -30,7 +39,7 @@ void AEFPPlayerController::BeginPlay()
 	Super::BeginPlay();
 	bCursorFree = false;
 	bShowMouseCursor = false;
-	SetInputMode(FInputModeGameOnly());
+	SetInputMode(GameInputMode());
 }
 
 void AEFPPlayerController::SetupInputComponent()
@@ -42,7 +51,8 @@ void AEFPPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AEFPPlayerController::Next);
 	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &AEFPPlayerController::Next);
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AEFPPlayerController::ToggleMenu).bExecuteWhenPaused = true;
-	// Weapon, while scouting on the train: 1 the kick, 2 the katana; Q / E and the wheel the other one.
+	// 1 / 2, Q / E and the wheel: the menus (title, character select, boss cards, dev). They picked the weapon while
+	// scouting until 2026-12-03 - each character keeps her own now (the user), so there they do nothing.
 	for (const FKey& K : { EKeys::One, EKeys::NumPadOne })
 		InputComponent->BindKey(K, IE_Pressed, this, &AEFPPlayerController::PickKick);
 	for (const FKey& K : { EKeys::Two, EKeys::NumPadTwo })
@@ -79,7 +89,7 @@ void AEFPPlayerController::SetupInputComponent()
 	Any.KeyDelegate.GetDelegateWithKeyForManualSet().BindUObject(this, &AEFPPlayerController::AnyKey);
 	InputComponent->KeyBindings.Add(Any);
 	// F1..F10: stage shortcuts (development). Not in the shipped game (the user, 2026-12-01: they jumped a player
-	// straight to any stage, 2-1..2-5 too, which the run no longer reaches).
+	// straight to any stage).
 #if !UE_BUILD_SHIPPING
 	const FKey FKeys[] = { EKeys::F1, EKeys::F2, EKeys::F3, EKeys::F4, EKeys::F5, EKeys::F6, EKeys::F7, EKeys::F8, EKeys::F9, EKeys::F10 };
 	for (int32 i = 0; i < 10; i++)
@@ -137,7 +147,7 @@ void AEFPPlayerController::ApplyCursor(bool bFree)
 	bCursorFree = bFree;
 	bShowMouseCursor = bFree;
 	if (bFree) SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
-	else SetInputMode(FInputModeGameOnly());
+	else SetInputMode(GameInputMode());
 }
 
 namespace

@@ -107,11 +107,10 @@ bool UEFPKickComponent::Resolve(UPrimitiveComponent* Comp, const FVector& At)
 		bContacted = true;
 		ContactStamp = GetWorld()->GetRealTimeSeconds();
 		ContactCount++;
-		// The hit's sound by the grade: Normal a lighter crack and a small high boom, Perfect a deeper boom and a low
-		// drop under it.
+		// The hit's sound by the grade: a crack, a boom and a low drop under them, each deeper and louder up the grades.
 		const FEFPTuning& T = FEFPTuning::Get();
 		const int32 G = (int32)Grade;
-		EFPSound::Play(this, EEFPSfx::KickHit, T.KickHitVolume[G]);
+		EFPSound::Play(this, EEFPSfx::KickHit, T.KickHitVolume[G], T.KickHitPitch[G]);
 		EFPSound::Play(this, EEFPSfx::KickBoom, T.KickBoomVolume[G], T.KickBoomPitch[G]); // "쾅!"
 		if (T.KickSubVolume[G] > 0.f) EFPSound::Play(this, EEFPSfx::KickSub, T.KickSubVolume[G], T.KickSubPitch);
 		if (T.KickHitBlastScale[G] > 0.f)

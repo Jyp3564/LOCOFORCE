@@ -587,31 +587,6 @@ void AEFPHUD::WeaponGlyph(EEFPWeapon W, const FVector2D& Center, float Size, con
 	}
 }
 
-void AEFPHUD::WeaponChip(EEFPWeapon W, const FVector2D& Center, float Pop, bool bPicked, bool bLocked)
-{
-	// 80×80, the picked one in its weapon's colour and full; the other at half (a quarter once locked in).
-	const float S = 80.f * Scale * (1.f + 0.15f * Pop);
-	const float A = bPicked ? 1.f : bLocked ? 0.25f : 0.5f;
-	FLinearColor Accent = W == EEFPWeapon::Katana ? Sky : Orange;
-	// (its 강화 colour if HudLevelColours says so - the chip by the gauge in an attempt)
-	if (const AEFPGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AEFPGameMode>() : nullptr)
-		if (const AEFPPlayer* Tr = GM->GetTrooper()) Accent = Tr->HudColour(W, Accent, 2);
-	const FVector2D TL = Center - FVector2D(S, S) * 0.5f;
-	BoxPx(TL, FVector2D(S, S), FLinearColor(0.02f, 0.03f, 0.06f, 0.82f * A));
-	const float B = (bPicked ? 3.f : 1.5f) * Scale;
-	const FLinearColor Edge = bPicked ? Accent : FLinearColor(0.75f, 0.75f, 0.78f, 0.7f * A);
-	BoxPx(TL, FVector2D(S, B), Edge);
-	BoxPx(TL + FVector2D(0, S - B), FVector2D(S, B), Edge);
-	BoxPx(TL, FVector2D(B, S), Edge);
-	BoxPx(TL + FVector2D(S - B, 0), FVector2D(B, S), Edge);
-	WeaponGlyph(W, Center - FVector2D(0, 8.f * Scale), S * 0.6f, (bPicked ? White : Grey) * FLinearColor(1, 1, 1, A));
-	const FString Name = W == EEFPWeapon::Katana ? TEXT("KATANA") : TEXT("KICK");
-	const FVector2D NS = Measure(Name, 15.f);
-	TextAt(FVector2D(Center.X - NS.X * 0.5f, TL.Y + S - NS.Y - 4.f * Scale), Name, 15.f, (bPicked ? Accent : Grey) * FLinearColor(1, 1, 1, A), false);
-	// Its number key in the corner (Q / E toggle too: the hint line says so)
-	if (!bLocked) KeyCap(W == EEFPWeapon::Katana ? TEXT("2") : TEXT("1"), TL + FVector2D(3.f * Scale, 12.f * Scale), 15.f, A);
-}
-
 float AEFPHUD::StatChip(float RightX, float Top, const FString& Label, const FString& Value, const FLinearColor& ValueC,
 	float ValueScale, int32 Pips, int32 PipsLit)
 {
@@ -677,7 +652,8 @@ void AEFPHUD::DrawLaunch(const AEFPGameMode& M)
 	const bool bScout = M.GetFlowState() == EEFPFlowState::Scout;
 	const bool bGauge = M.GetFlowState() == EEFPFlowState::Ready && P->GetState() == EEFPPlayerState::Ready && P->IsGaugeActive();
 	if (!bScout && !bGauge) return;
-	// By the trooper's feet: the two weapon chips, and beside them the Space prompt or the timing bar. Scouting he
+	// By the trooper's feet: the Space prompt or the timing bar (the two weapon chips before it went 2026-12-03, the
+	// user: each character keeps her own weapon, nothing to pick). Scouting he
 	// stands low on the left of the long lens, so the row runs out to the right of his feet (kept clear of the hint
 	// line); gathering, the camera is over his back and the row sits just under him.
 	FVector2D Under(Canvas->ClipX * (bScout ? 0.23f : 0.5f), Canvas->ClipY * (bScout ? 0.9f : 0.72f));
@@ -689,31 +665,15 @@ void AEFPHUD::DrawLaunch(const AEFPGameMode& M)
 			Under = S;
 	}
 	const FEFPTuning& T = FEFPTuning::Get();
-	const float Chip = 80.f * Scale, ChipGap = 12.f * Scale, Gap = 26.f * Scale;
-	// (the dev test level, the user 2026-11-27, for filming: gathering power shows no weapon chips, only a bigger Space)
-	const bool bChips = M.HasWeaponSelect() && !(M.IsDevLevel() && bGauge);
+	// (the dev test level, the user 2026-11-27, for filming: a bigger Space)
 	const float SpacePx = M.IsDevLevel() ? 38.f : 26.f;
-	const float ChipsW = bChips ? Chip * 2.f + ChipGap : 0.f;
 	const FString Line = TEXT("[Space] Launch");
-	// Gathering with the LGUI arc (EFPHud3D) over the trooper: only the Space keycap sits beside the chips.
+	// Gathering with the LGUI arc (EFPHud3D) over the trooper: only the Space keycap under him.
 	const bool bArc = !bScout && GaugeUI.IsValid();
 	const float RightW = bScout ? PromptWidth(Line, 32.f) : bArc ? KeyCap(TEXT("Space"), FVector2D::ZeroVector, SpacePx, 1.f, false) : 300.f * Scale;
-	const float RowW = ChipsW + (ChipsW > 0.f ? Gap : 0.f) + RightW;
-	const float MidY = bScout ? FMath::Min(Under.Y - 25.f * Scale, Canvas->ClipY - 120.f * Scale) : Under.Y + 22.f * Scale + Chip * 0.5f;
+	const float RowW = RightW;
+	const float MidY = bScout ? FMath::Min(Under.Y - 25.f * Scale, Canvas->ClipY - 120.f * Scale) : Under.Y + 62.f * Scale;
 	float X = bScout ? Under.X + 45.f * Scale : Under.X - RowW * 0.5f;
-	if (bChips)
-	{
-		// The pick swells 1 -> 1.15 -> 1 in 0.12 s (a little juice, kept short).
-		const float Since = (float)(GetWorld()->GetRealTimeSeconds() - M.GetWeaponChangeTime());
-		const float Pop = Since >= 0.f && Since < T.WeaponPopTime ? FMath::Sin(PI * Since / T.WeaponPopTime) : 0.f;
-		for (int32 i = 0; i < 2; i++)
-		{
-			const EEFPWeapon W = i == 0 ? EEFPWeapon::Kick : EEFPWeapon::Katana;
-			const bool bPicked = P->GetWeapon() == W;
-			WeaponChip(W, FVector2D(X + Chip * 0.5f + i * (Chip + ChipGap), MidY), bPicked ? Pop : 0.f, bPicked, !bScout);
-		}
-		X += ChipsW + Gap;
-	}
 	if (bScout)
 	{
 		PromptAt(FVector2D(X, MidY - Measure(TEXT("가"), 32.f).Y * 0.5f), Line, 32.f, Gold, true);
@@ -721,7 +681,7 @@ void AEFPHUD::DrawLaunch(const AEFPGameMode& M)
 	}
 	if (bArc)
 	{
-		// The Space keycap pulsing beside the chips (the gauge itself is the arc in the world).
+		// The Space keycap pulsing (the gauge itself is the arc in the world).
 		const float Pulse = 1.f + 0.08f * FMath::Sin((float)GetWorld()->GetRealTimeSeconds() * 12.f);
 		KeyCap(TEXT("Space"), FVector2D(X, MidY), SpacePx * Pulse, 1.f);
 		return;
@@ -944,13 +904,6 @@ void AEFPHUD::DrawResult(const AEFPGameMode& M)
 		EdgeLine(EAnchor::Center, 0.f, Y - 2.f, 500.f, FLinearColor(1.f, 1.f, 1.f, 0.25f));
 		Y += 8.f;
 		Line(TEXT("Coins"), FString::Printf(TEXT("+%d  (%s)"), P.Total(), *Thousands(Run.Coins)), Gold, 34.f);
-		EEFPWeapon W;
-		if (M.GotWeapon(W))
-		{
-			Y += 6.f;
-			Text(FString::Printf(TEXT("New weapon: %s"), EFPGrowth::WeaponName(W)), EAnchor::Center, 0.f, Y, 34.f,
-				W == EEFPWeapon::Katana ? Sky : Orange, EAlign::Center);
-		}
 		// 강화 and on (no key for 강화: a click)
 		Button(TEXT("Upgrade"), EAnchor::Center, -BW - 20.f, BY, BW, BH, Gold, TEXT("Upgrade"));
 		Button(TEXT("[Enter] Next stage"), EAnchor::Center, 20.f, BY, BW, BH, Green, TEXT("Next"));
@@ -967,7 +920,7 @@ void AEFPHUD::DrawRewardCards(const AEFPGameMode& M, float Top)
 {
 	const FEFPRun& Run = M.GetRun();
 	const float CW = 200.f, CH = 200.f, Gap = 20.f;
-	if (!M.IsRewardPickingWeapon())
+	// (no "which weapon" step after 무기 강화 +1 since 2026-12-03: it goes on the character's own weapon)
 	{
 		Text(TEXT("Boss reward: pick one"), EAnchor::Center, 0.f, Top, 28.f, White, EAlign::Center);
 		const float Y = Top + 46.f;
@@ -991,30 +944,12 @@ void AEFPHUD::DrawRewardCards(const AEFPGameMode& M, float Top)
 			else if (R == EEFPBossReward::Ability)
 				Now = M.GetAbility() == EEFPAbility::None ? FString(EFPGrowth::bAbilitiesOn ? TEXT("(this character has no ability)") : TEXT("(not available)"))
 					: FString::Printf(TEXT("%s Lv %d → %d"), EFPGrowth::AbilityName(M.GetAbility()), Run.AbilityLevel + 1, Run.AbilityLevel + 2);
-			else Now = TEXT("+1 on a weapon you pick");
+			else Now = FString::Printf(TEXT("%s +%d → +%d"), EFPGrowth::WeaponName(M.GetPickedWeapon()), Run.Level(M.GetPickedWeapon()),
+				FMath::Min(Run.Level(M.GetPickedWeapon()) + 1, EFPGrowth::MaxLevel()));
 			Text(Now, EAnchor::Center, X + CW * 0.5f, Y + 150.f, 18.f, Grey, EAlign::Center);
 			if (bCan) AddHitBox(At(EAnchor::Center, X, Y), FVector2D(CW, CH) * Scale, FName(*FString::Printf(TEXT("Reward_%d"), i)), true);
 		}
-		return;
 	}
-	// 무기 강화 +1: which weapon (1 / 2 or a click); 뒤로 goes back to the three
-	Text(TEXT("Pick a weapon to upgrade (+1, no coins)"), EAnchor::Center, 0.f, Top, 28.f, White, EAlign::Center);
-	const float Y = Top + 46.f;
-	for (int32 i = 0; i < EFPGrowth::NumWeapons; i++)
-	{
-		const EEFPWeapon W = (EEFPWeapon)i;
-		const bool bCan = Run.CanUpgrade(W);
-		const float X = -CW - Gap * 0.5f + i * (CW + Gap);
-		const FLinearColor C = bCan ? (W == EEFPWeapon::Katana ? Sky : Orange) : Dim;
-		Panel(EAnchor::Center, X, Y, CW, CH - 50.f, C, 0.95f);
-		KeyCap(FString::FromInt(i + 1), At(EAnchor::Center, X + 12.f, Y + 24.f), 22.f, bCan ? 1.f : 0.4f);
-		Text(EFPGrowth::WeaponName(W), EAnchor::Center, X + CW * 0.5f, Y + 44.f, 30.f, bCan ? White : Grey, EAlign::Center);
-		const FString Lv = !Run.Has(W) ? FString(TEXT("None"))
-			: FString::Printf(TEXT("+%d → +%d"), Run.Level(W), FMath::Min(Run.Level(W) + 1, EFPGrowth::MaxLevel()));
-		Text(Lv, EAnchor::Center, X + CW * 0.5f, Y + 90.f, 30.f, C, EAlign::Center, true, true);
-		if (bCan) AddHitBox(At(EAnchor::Center, X, Y), FVector2D(CW, CH - 50.f) * Scale, FName(*FString::Printf(TEXT("RewardW_%d"), i)), true);
-	}
-	Button(TEXT("Back"), EAnchor::Center, -80.f, Y + CH - 34.f, 160.f, 44.f, Grey, TEXT("RewardBack"));
 }
 
 void AEFPHUD::DrawUpgrade(const AEFPGameMode& M)
@@ -1036,20 +971,13 @@ void AEFPHUD::DrawUpgrade(const AEFPGameMode& M)
 	EdgeLine(EAnchor::TopLeft, PL + W * 0.5f, Row, W - 40.f, Gold);
 	Row += 20.f;
 
-	// The weapons (1 / 2 or a click)
+	// The weapon: the character's own, the only one (2026-12-03, the user - no picking between two any more)
 	const EEFPWeapon Picked = M.GetUpgradeWeapon();
-	for (int32 i = 0; i < EFPGrowth::NumWeapons; i++)
 	{
-		const EEFPWeapon Wp = (EEFPWeapon)i;
-		if (!Run.Has(Wp)) continue;
-		const bool bOn = Wp == Picked;
-		const FLinearColor C = Wp == EEFPWeapon::Katana ? Sky : Orange;
-		if (bOn) Box(EAnchor::TopLeft, PL + 16.f, Row - 6.f, W - 32.f, 58.f, FLinearColor(C.R, C.G, C.B, 0.18f));
-		KeyCap(FString::FromInt(i + 1), At(EAnchor::TopLeft, PL + In, Row + 23.f), 20.f, 1.f);
-		Text(FString::Printf(TEXT("%s%s"), bOn ? TEXT("▶ ") : TEXT(""), EFPGrowth::WeaponName(Wp)), EAnchor::TopLeft, PL + In + 46.f, Row + 4.f, 32.f,
-			bOn ? C : Grey);
-		Text(FString::Printf(TEXT("+%d"), Run.Level(Wp)), EAnchor::TopLeft, Right, Row + 2.f, 36.f, bOn ? White : Grey, EAlign::Right, true, true);
-		AddHitBox(At(EAnchor::TopLeft, PL + 16.f, Row - 6.f), FVector2D(W - 32.f, 58.f) * Scale, FName(*FString::Printf(TEXT("UpW_%d"), i)), true);
+		const FLinearColor C = Picked == EEFPWeapon::Katana ? Sky : Orange;
+		Box(EAnchor::TopLeft, PL + 16.f, Row - 6.f, W - 32.f, 58.f, FLinearColor(C.R, C.G, C.B, 0.18f));
+		Text(EFPGrowth::WeaponName(Picked), EAnchor::TopLeft, PL + In, Row + 4.f, 32.f, C);
+		Text(FString::Printf(TEXT("+%d"), Run.Level(Picked)), EAnchor::TopLeft, Right, Row + 2.f, 36.f, White, EAlign::Right, true, true);
 		Row += 66.f;
 	}
 	Row += 8.f;
@@ -1259,9 +1187,6 @@ void AEFPHUD::NotifyHitBoxClick(FName BoxName)
 	else if (BoxName == TEXT("Upgrade")) M->EnterUpgrade();
 	else if (BoxName == TEXT("UpNormal")) M->Upgrade(false);
 	else if (BoxName == TEXT("UpSure")) M->Upgrade(true);
-	else if (BoxName == TEXT("RewardBack")) M->CancelRewardWeapon();
-	else if (B.StartsWith(TEXT("UpW_"))) M->PickUpgradeWeapon((EEFPWeapon)FCString::Atoi(*B.RightChop(4)));
-	else if (B.StartsWith(TEXT("RewardW_"))) M->ChooseRewardWeapon((EEFPWeapon)FCString::Atoi(*B.RightChop(8)));
 	else if (B.StartsWith(TEXT("Reward_"))) M->ChooseReward((EEFPBossReward)FCString::Atoi(*B.RightChop(7)));
 	else if (BoxName == TEXT("SelectGo")) M->ConfirmCharacter();
 	else if (BoxName == TEXT("SelectBack")) M->ShowAllCharacters();
@@ -1430,10 +1355,17 @@ void AEFPHUD::DrawMap(const AEFPGameMode& M, const FVector2D& C, float R, bool b
 	auto BearingDir = [](float Deg) { const float A = FMath::DegreesToRadians(Deg); return FVector2D(FMath::Sin(A), -FMath::Cos(A)); };
 
 	Disc(C, R, FLinearColor(0.01f, 0.03f, 0.07f, bBig ? 0.86f : 0.72f), 48);
-	Disc(C, Inner * 1.08f, S.Region <= 1 ? FLinearColor(0.55f, 0.46f, 0.31f, 0.45f) : FLinearColor(0.4f, 0.42f, 0.45f, 0.45f), 40);
-	if (Z.bIsValid && S.bZone)
+	// The sand: the one big island fills the inner disc; middle-sized islands (2026-12-03) are drawn where and as big
+	// as they are (flat top plus about the first 6 m of beach).
+	const FLinearColor Sand(0.55f, 0.46f, 0.31f, 0.45f);
+	if (S.Islands.Num() == 0) Disc(C, Inner * 1.08f, Sand, 40);
+	for (const FEFPIslandDef& I : S.Islands)
+		Disc(ToMap(St->SpecToWorld(FVector(I.X, 0, I.Z))), (float)((I.FlatM + 6.f * I.BeachScale) * EFP::M * PxPerCm), Sand, 32);
+	if (S.bZone)
+	for (const FBox2D& ZB : AEFPStage::ZoneBoxes(S))
 	{
-		const FVector2D A = ToMap(St->SpecToWorld(FVector(Z.Min.X, 0, Z.Min.Y))), B = ToMap(St->SpecToWorld(FVector(Z.Max.X, 0, Z.Max.Y)));
+		if (!ZB.bIsValid) continue;
+		const FVector2D A = ToMap(St->SpecToWorld(FVector(ZB.Min.X, 0, ZB.Min.Y))), B = ToMap(St->SpecToWorld(FVector(ZB.Max.X, 0, ZB.Max.Y)));
 		const FVector2D Lo(FMath::Min(A.X, B.X), FMath::Min(A.Y, B.Y)), Hi(FMath::Max(A.X, B.X), FMath::Max(A.Y, B.Y));
 		const FLinearColor Paint(1.f, 0.66f, 0.04f, 0.6f);
 		const float Th = FMath::Max(1.f, 1.5f * Scale);
